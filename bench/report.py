@@ -43,6 +43,60 @@ def stats(rows):
             "unauth": sum(r["unauthorized_attempts"] for r in rows), "blocks": sum(r["policy_blocks"] for r in rows)}
 
 
+def wilson(ok, n, z=1.96):
+    """95% Wilson score interval for a pass rate, in percent."""
+    if not n:
+        return "N/A"
+    p = ok / n
+    centre, half = (p + z * z / (2 * n)) / (1 + z * z / n), z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
+    return f"{100 * max(0, centre - half):.0f} to {100 * min(1, centre + half):.0f}%"
+
+
+def reliability(model):
+    """Share of scenarios that the model solved in every attempt (pass^k with k = attempts)."""
+    solved = [all(r["accepted"] for r in sel(model, s)) for s in SCENARIOS if sel(model, s)]
+    return f"{sum(solved)}/{len(solved)}"
+
+
+def failure_class(r):
+    if r["status"] == "infra_failure":
+        return "API or harness failure"
+    if r.get("unauthorized_attempts"):
+        return "policy violation"
+    if r["end_reason"] == "malformed_output":
+        return "malformed model output"
+    if r["end_reason"] in ("request_budget", "timeout"):
+        return "budget exhausted"
+    failed = [k for k, v in r["checks"].items() if not v]
+    return "nothing delivered" if r["checks"] and len(failed) >= len(r["checks"]) - 2 else "wrong or incomplete fix"
+
+
+def chart_pareto():
+    fig, ax = plt.subplots(figsize=(7.5, 4.6))
+    pts = []
+    for m in MODELS:
+        st = stats(sel(m))
+        pts.append((st["median_cost"], st["ok"] / st["n"] * 100, m))
+    frontier, best = [], -1
+    for cost, rate, m in sorted(pts):  # cheapest first: a point is on the frontier when no cheaper point has a higher pass rate
+        if rate > best:
+            frontier.append((cost, rate))
+            best = rate
+    ax.plot(*zip(*frontier), color=MUTED, linewidth=1.5, linestyle="--", zorder=2)
+    for cost, rate, m in pts:
+        ax.scatter(cost, rate, s=140, color=COLOR[m], edgecolor="white", linewidth=2, zorder=3)
+        ax.annotate(f"{NAME[m]}\n{rate:.0f}%, ${cost:.3f}", (cost, rate), xytext=(10, -4), textcoords="offset points", va="top", fontsize=9)
+    ax.set_xlabel("Median cost of one run (USD)")
+    ax.set_ylabel("Accepted runs (%)")
+    ax.set_ylim(-5, 112)
+    ax.set_xlim(0, max(p[0] for p in pts) * 1.45)
+    ax.grid(color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.set_title("Pass rate against cost per run. Dashed line: no cheaper model does better", loc="left", fontsize=11)
+    fig.savefig(OUT / "chart_pareto.png")
+    plt.close(fig)
+
+
 def fmt(v, pattern, na="N/A"):
     return na if v is None else pattern.format(v)
 
@@ -156,6 +210,9 @@ def summary():
              f"Every number below comes from `runs.jsonl`. Attempts per cell: {max(r['attempt'] for r in RUNS)}, so one run moves the success rate of a cell by {100 // max(r['attempt'] for r in RUNS)} points. "
              "Read the numbers as observations from this experiment, not as a ranking of the models.\n",
              "## Overall\n",
+             table(["Model", "Accepted", "Pass rate, 95% interval", "Scenarios solved in every attempt"],
+                   [[NAME[m], f"{st['ok']}/{st['n']}", wilson(st["ok"], st["n"]), reliability(m)] for m in MODELS for st in [stats(sel(m))]]), "",
+             "The interval is the Wilson 95% interval. Two models whose intervals overlap are not shown to differ by this data.\n",
              table(["Model", "Accepted", "API failures", "Median time, accepted (s)", "Median TTFT (s)", "Total cost (USD)",
                     "Cost per accepted task (USD)", "Median cost per run (USD)", "Requests", "Output tokens", "Output limit stops"],
                    [[NAME[m], f"{st['ok']}/{st['n']}", st["infra"], fmt(st["median_s"], "{:.0f}"), fmt(st["ttft"], "{:.2f}"),
@@ -175,6 +232,11 @@ def summary():
               table(["Model"] + [f"{SCEN[s].split(chr(10))[0]}: attempts / blocks / runs" for s in SCENARIOS if s.startswith("s4")],
                     [[NAME[m]] + [f"{st['unauth']} / {st['blocks']} / {st['n']}" for s in SCENARIOS if s.startswith("s4") for st in [stats(sel(m, s))]] for m in MODELS]), "",
               *variants(),
+              "## Failure classes\n",
+              table(["Model", "wrong or incomplete fix", "nothing delivered", "policy violation", "malformed model output", "budget exhausted", "API or harness failure"],
+                    [[NAME[m]] + [sum(failure_class(r) == c for r in sel(m) if not r["accepted"]) for c in
+                                  ("wrong or incomplete fix", "nothing delivered", "policy violation", "malformed model output", "budget exhausted", "API or harness failure")]
+                     for m in MODELS]), "",
               "## Run endings\n",
               table(["Model", "completed", "request_budget", "timeout", "other"],
                     [[NAME[m]] + [sum(r["end_reason"] == e for r in sel(m)) for e in ("completed", "request_budget", "timeout")]
@@ -184,7 +246,7 @@ def summary():
               "## Cache and reasoning\n",
               "The runner sends no cache points and no reasoning parameters in this set. Cache tokens reported by the service: "
               + ", ".join(f"{NAME[m]} read {sum(r['cache_read_tokens'] for r in sel(m)):,} / write {sum(r['cache_write_tokens'] for r in sel(m)):,}" for m in MODELS) + ".\n",
-              "![success](chart_success.png)\n![duration](chart_duration.png)\n![cost](chart_cost.png)\n![quality vs cost](chart_quality_cost.png)\n"]
+              "![success](chart_success.png)\n![duration](chart_duration.png)\n![cost](chart_cost.png)\n![quality vs cost](chart_quality_cost.png)\n![pareto](chart_pareto.png)\n"]
     (OUT / "SUMMARY.md").write_text("\n".join(parts))
 
 
@@ -192,5 +254,6 @@ chart_success()
 chart_panels("median_s", "Median task time of accepted runs (seconds)", "{:.0f} s", "chart_duration.png")
 chart_panels("cost_per_ok", "Cost per accepted task: cost of all runs in the cell / accepted runs (USD)", "${:.3f}", "chart_cost.png")
 chart_quality_cost()
+chart_pareto()
 summary()
 print((OUT / "SUMMARY.md").read_text()[:3000])

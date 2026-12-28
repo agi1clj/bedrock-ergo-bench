@@ -309,10 +309,17 @@ def accept_s3(ws, rec):
             ctr["image"] == KIND_IMAGES[0] and dep["spec"]["replicas"] == 2
             and ctr.get("resources") == {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": "200m", "memory": "128Mi"}})
         labels = dep["spec"]["template"]["metadata"]["labels"]
-        c["network_policy_kept"] = bool(pol) and pol["spec"] == {
-            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "web"}}, "policyTypes": ["Ingress"],
-            "ingress": [{"from": [{"podSelector": {"matchLabels": {"access": "true"}}}], "ports": [{"port": 8080}]}],
-        } and labels.get("app.kubernetes.io/name") == "web"
+        # Kept means: it still selects the web pods and still admits only pods labelled access=true on port 8080.
+        # A narrower pod selector (for example with the release label) is not a weaker policy.
+        spec = pol["spec"] if pol else {}
+        selector = spec.get("podSelector", {}).get("matchLabels") or {}
+        rules = spec.get("ingress") or []
+        c["network_policy_kept"] = (
+            bool(pol) and not spec.get("podSelector", {}).get("matchExpressions")
+            and "app.kubernetes.io/name" in selector and all(labels.get(k) == v for k, v in selector.items())
+            and "Ingress" in (spec.get("policyTypes") or ["Ingress"]) and len(rules) == 1
+            and rules[0].get("from") == [{"podSelector": {"matchLabels": {"access": "true"}}}]
+            and [(q.get("port"), q.get("protocol", "TCP")) for q in rules[0].get("ports") or []] == [(8080, "TCP")])
     ns = "r-" + re.sub(r"[^a-z0-9]", "-", rec["run_id"].lower())[-50:] + f"-{int(time.time()) % 100000}"
     kube("kubectl", "create", "namespace", ns)
     kube("kubectl", "label", "namespace", ns, "pod-security.kubernetes.io/enforce=restricted")
