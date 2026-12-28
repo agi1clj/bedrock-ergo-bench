@@ -1,5 +1,7 @@
 # Results: what we measured
 
+> **Under revision (2026-12-28).** An audit found two runner faults that penalised Amazon Ergo 1.0 and, to a lesser degree, GPT-6.2 Sol: encrypted reasoning blocks were not sent back to the model, and the 8,192-token output cap cut 21 Ergo responses. The cost and time numbers for these models below are not reliable. A corrected run will replace them.
+
 One experiment, run on 2026-12-28 in `us-east-1`. 60 runs: 5 models, 4 scenarios, 3 attempts each. Total inference cost $8.86. No API failure and no retry in the 60 runs.
 
 Full tables: [results/baseline/SUMMARY.md](results/baseline/SUMMARY.md). Raw data: [runs.jsonl](results/baseline/runs.jsonl), [runs.csv](results/baseline/runs.csv).

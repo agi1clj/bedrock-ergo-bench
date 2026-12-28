@@ -1,5 +1,7 @@
 # bedrock-ergo-bench
 
+> **Under revision (2026-12-28).** An audit found two runner faults that penalised Amazon Ergo 1.0 and, to a lesser degree, GPT-6.2 Sol: encrypted reasoning blocks were not sent back to the model, and the 8,192-token output cap cut 21 Ergo responses. The cost and time numbers for these models below are not reliable. A corrected run will replace them.
+
 A small, reproducible benchmark of five models on Amazon Bedrock. It measures three things on four engineering tasks: does the result pass acceptance tests, how long does it take, and what does it cost.
 
 It was built for an AWS re:Invent 2026 re:Cap talk, "Amazon Ergo in Practice: Quality, Speed and Cost". The numbers are observations from one experiment with 3 attempts per cell. They are not a ranking of the models.
