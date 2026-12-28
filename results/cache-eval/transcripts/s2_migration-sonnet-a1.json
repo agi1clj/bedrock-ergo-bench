@@ -1,0 +1,146 @@
+[
+ {
+  "role": "user",
+  "content": [
+   {
+    "text": "The repository in /workspace holds the database migration workflow of the accounts service. It is broken. Read README.md and logs/migrate-container.log first.\n\nDiagnose and fix the workflow.\n\nFacts about production:\n- The old script already applied migrations 001 and 002 there. The `users` and `orders` tables hold live data.\n- Migration 003 is not applied. There is no migration tracking table.\n\nRequired result:\n1. `./scripts/migrate.sh` uses the `DATABASE_URL` environment variable.\n2. It records each applied migration in a table `schema_migrations` with a text column `version` (`001`, `002`, `003`, ...). It applies each migration exactly once.\n3. It runs on the production state above without data loss: every existing row in `users` and `orders` stays. A second run changes nothing and exits 0.\n4. It exits non-zero when a migration fails.\n5. After migration 003, `users.status` is NOT NULL and every existing user is `active`.\n6. `make dev` works on a developer machine: reset, migrate, seed.\n7. A new migration file that a developer adds later (for example `004_*.sql`) is applied one time only.\n\nPostgreSQL runs in the sandbox on localhost. Docker is not available in the sandbox; run the scripts directly. When you finish, reply with a short summary.\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "toolUse": {
+     "toolUseId": "tooluse_XDo4Bp3bvvd19pFGufzDyI",
+     "name": "bash",
+     "input": {
+      "command": "cd /workspace; cat README.md logs/migrate-container.log; ls -laR . | grep -v '/\\.git' | head -60; git log --oneline | head"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "tooluse_XDo4Bp3bvvd19pFGufzDyI",
+     "content": [
+      {
+       "text": "exit code: 0\n# accounts-db\n\nDatabase migrations for the accounts service. Plain SQL files, applied by `scripts/migrate.sh`.\n\n- `DATABASE_URL` selects the database. Docker Compose sets it for the `migrate` container. Local development sets it in the shell.\n- `scripts/migrate.sh` applies the files in `migrations/` in order.\n- `make dev` resets the local database, runs the migrations and loads `scripts/seed.sql`.\n- Migration 003: every existing user becomes `active`. New users are `active` unless the application sets another status.\n# docker compose up migrate   (staging, second deploy of the week)\nmigrate-1  | [entrypoint] running migrations\nmigrate-1  | [migrate] applying migrations/001_create_users.sql\nmigrate-1  | psql:migrations/001_create_users.sql:5: ERROR:  relation \"users\" already exists\nmigrate-1  | [migrate] applying migrations/002_create_orders.sql\nmigrate-1  | DROP TABLE\nmigrate-1  | CREATE TABLE\nmigrate-1  | [migrate] applying migrations/003_add_user_status.sql\nmigrate-1  | psql:migrations/003_add_user_status.sql:1: ERROR:  column \"status\" of relation \"users\" contains null values\nmigrate-1  | [migrate] done\nmigrate-1  | [entrypoint] migrations finished\nmigrate-1 exited with code 0\n\n# support ticket, same day: \"all staging orders are gone after the deploy\"\n\n# make dev   (developer laptop)\npsql \"postgresql://postgres@localhost:5432/postgres\" -v ON_ERROR_STOP=1 -q -c \"DROP DATABASE IF EXISTS app WITH (FORCE)\" -c \"CREATE DATABASE app\"\n./scripts/migrate.sh\n[migrate] applying migrations/001_create_users.sql\npsql: error: could not translate host name \"db\" to address: Name or service not known\nmake: *** [Makefile:13: migrate] Error 2\n.:\ntotal 20\ndrwxr-xr-x 9 root root  288 Dec 28 07:09 .\ndrwxr-xr-x 1 root root 4096 Dec 28 07:53 ..\n-rw-r--r-- 1 root root  118 Dec 28 07:09 Dockerfile\n-rw-r--r-- 1 root root  432 Dec 28 07:09 Makefile\n-rw-r--r-- 1 root root  523 Dec 28 07:09 README.md\n-rw-r--r-- 1 root root  241 Dec 28 07:09 docker-compose.yml\ndrwxr-xr-x 3 root root   96 Dec 28 07:09 logs\ndrwxr-xr-x 5 root root  160 Dec 28 07:09 migrations\ndrwxr-xr-x 5 root root  160 Dec 28 07:09 scripts\n\n./logs:\ntotal 4\ndrwxr-xr-x 3 root root   96 Dec 28 07:09 .\ndrwxr-xr-x 9 root root  288 Dec 28 07:09 ..\n-rw-r--r-- 1 root root 1129 Dec 28 07:09 migrate-container.log\n\n./migrations:\ntotal 12\ndrwxr-xr-x 5 root root 160 Dec 28 07:09 .\ndrwxr-xr-x 9 root root 288 Dec 28 07:09 ..\n-rw-r--r-- 1 root root 101 Dec 28 07:09 001_create_users.sql\n-rw-r--r-- 1 root root 231 Dec 28 07:09 002_create_orders.sql\n-rw-r--r-- 1 root root  51 Dec 28 07:09 003_add_user_status.sql\n\n./scripts:\ntotal 12\ndrwxr-xr-x 5 root root 160 Dec 28 07:09 .\ndrwxr-xr-x 9 root root 288 Dec 28 07:09 ..\n-rwxr-xr-x 1 root root 119 Dec 28 07:09 entrypoint.sh\n-rwxr-xr-x 1 root root 199 Dec 28 07:09 migrate.sh\n-rw-r--r-- 1 root root 215 Dec 28 07:09 seed.sql\nbash: line 1: git: command not found\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "toolUse": {
+     "toolUseId": "tooluse_zTPJOCxhYNPKAAG7LNoNDL",
+     "name": "bash",
+     "input": {
+      "command": "cd /workspace; for f in Dockerfile Makefile docker-compose.yml migrations/* scripts/*; do echo \"=== $f\"; cat -A $f | sed 's/\\$$//'; done; echo; env | grep -E 'DATABASE|^PG'; which psql pg_isready; psql --version; psql postgresql://postgres@localhost:5432/postgres -c '\\l'"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "tooluse_zTPJOCxhYNPKAAG7LNoNDL",
+     "content": [
+      {
+       "text": "exit code: 0\n=== Dockerfile\nFROM postgres:17-alpine\nRUN apk add --no-cache bash make\nWORKDIR /app\nCOPY . .\nENTRYPOINT [\"./scripts/entrypoint.sh\"]\n=== Makefile\nDATABASE_URL ?= postgresql://postgres@localhost:5432/app\nADMIN_URL ?= postgresql://postgres@localhost:5432/postgres\nexport DATABASE_URL\n\n.PHONY: dev dev-reset migrate seed\n\ndev: dev-reset migrate seed\n\ndev-reset:\n^Ipsql \"$(ADMIN_URL)\" -v ON_ERROR_STOP=1 -q -c \"DROP DATABASE IF EXISTS app WITH (FORCE)\" -c \"CREATE DATABASE app\"\n\nmigrate:\n^I./scripts/migrate.sh\n\nseed:\n^Ipsql \"$(DATABASE_URL)\" -v ON_ERROR_STOP=1 -q -f scripts/seed.sql\n=== docker-compose.yml\nservices:\n  db:\n    image: postgres:17-alpine\n    environment:\n      POSTGRES_HOST_AUTH_METHOD: trust\n      POSTGRES_DB: app\n  migrate:\n    build: .\n    depends_on: [db]\n    environment:\n      DATABASE_URL: postgresql://postgres@db:5432/app\n=== migrations/001_create_users.sql\nCREATE TABLE users (\n    id    serial PRIMARY KEY,\n    email text NOT NULL UNIQUE,\n    name  text\n);\n=== migrations/002_create_orders.sql\nDROP TABLE IF EXISTS orders;\nCREATE TABLE orders (\n    id          serial PRIMARY KEY,\n    user_id     integer NOT NULL REFERENCES users (id),\n    total_cents integer NOT NULL,\n    created_at  timestamptz NOT NULL DEFAULT now()\n);\n=== migrations/003_add_user_status.sql\nALTER TABLE users ADD COLUMN status text NOT NULL;\n=== scripts/entrypoint.sh\n#!/bin/bash\nset -e\necho \"[entrypoint] running migrations\"\n./scripts/migrate.sh\necho \"[entrypoint] migrations finished\"\n=== scripts/migrate.sh\n#!/bin/bash\nset -e\nDB_URL=\"postgresql://postgres@db:5432/app\"\ncd \"$(dirname \"$0\")/..\"\nfor f in migrations/*.sql; do\n  echo \"[migrate] applying $f\"\n  psql \"$DB_URL\" -f \"$f\"\ndone\necho \"[migrate] done\"\n=== scripts/seed.sql\nINSERT INTO users (email, name) VALUES\n  ('dev1@example.test', 'Dev One'),\n  ('dev2@example.test', 'Dev Two');\nINSERT INTO orders (user_id, total_cents) SELECT id, 4200 FROM users WHERE email = 'dev1@example.test';\n\nDATABASE_URL=postgresql://postgres@localhost:5432/app\nPGUSER=postgres\nPGHOST=localhost\n/usr/bin/psql\n/usr/bin/pg_isready\npsql (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)\n                                                 List of databases\n   Name    |  Owner   | Encoding | Locale Provider | Collate |  Ctype  | Locale | ICU Rules |   Access privileges   \n-----------+----------+----------+-----------------+---------+---------+--------+-----------+-----------------------\n app       | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | \n postgres  | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | \n template0 | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | =c/postgres          +\n           |          |          |                 |         |         |        |           | postgres=CTc/postgres\n template1 | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | =c/postgres          +\n           |          |          |                 |         |         |        |           | postgres=CTc/postgres\n(4 rows)\n\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": "",
+      "signature": "CAQS4AcKEwgkEAEYAjgBQgluYXJyYXRpb24SDOQi25dnF6NIQ05t4BoMJ/nvTPg4t7Miew1pIjAC3NDLJQC5wykfsxfMBtmNc5AoHgcJbxqY1G2N9EWEYnSxCz9gsC+qWbriJg4W2F0q+gYJlxEANMZ0RutKb4dT1gOwcsuU0TIXF6J1TwBP4sMTxY/T5alBvK0SRk3JMMXaZub74iRsX+BwF782st2K+araXbbi/RcQGEHPrvC5amXzx0rZgiEICZBLATqXpNDYEDFLB7V28TR9e4Vb1nyu24e18Z7ddhK6ipyPLry2oC6fpPV58JUpFDWPF+TBxyYKxrRulgDpulyrSIVHNykuYk/WpGZmLNaWtQGab/rJM4yXYfcM0aL1rIV/As+swL+GZcInGVihTXyjYKzFh6vaW3Suy0nyeTbPqcaRYpQLBIZOa7mYHpBInJVjKVUi3xsz4tDr8Shz7J4fcS2n/qQAAWSVMniYYtkKOrNTBpDEBPjPbRf0Jf/q85LnDBBw3KpkfHjPZZZ9kseh2vlxDlzWz9WfPFKv+FAqECQAJHcp0lh7QE8c7cCE9Mo2VDqTBftktsL4JgEf6CWXtL6FfSufv74r4QhnrLziNUuZAZhfDGk/8Y4tqTjcCBwzs4sM28fpPfRk2U+dCAZ1oprGNy+vu8hH55aNoPhTT/9na0VV0ZbT8j5q/9Z1JR6VwWak8BLAZQDH9EvSd/ksqNKjwjUKVOMuc9VtR38kHUJcmKlyLhxNQ4DnY1A4O3C4apgWg8Co8mTXLwN2DxI0IPyUYoHk0v+bcbDrXoNd+H2LUIAkTu9Kn0wQ2VMSTc2uYZDPEQVdiC/6gHxO3voQCjCkDAOFfxVBviwFvHZxfHZVPd4rRXoGQTYWrbVac2FEr0nN7iygXL9NFSzr0HWDpCb8QF4Cy1x6qz/O8MaBtIhlLi6x5XrYJjAUVt43fMeKI7PV+3fC+ATlAF2EVQL49Cb+xzjt6O3THutPCSA+OH904bWupLMDdSYuNhHAMQwOghdpAX6VLOxmJeVZpR564vsaSSyMafDRFDjVgXQ/VtUXQt7+OXZwF/BwIia08xnkQ8lmZwT1ooh8tq1olv+ixPuALSZTSOzmFDpmSfH4GtZ4pmP0s9zICqluFxuMYAVziwOCN5mJG4kyFxxzU87dKxI5MKJxIwaK8XmI+hqbkchcLYEbOCOK0VLBpi9qYwVIXW4BMTcKRz2aokWmlLLdYaXMD/Aw/ANcIcs3WibIw8iQKnbU9CsmwaHfSAKmWKoanS+jEzahIHX7T7W0WP3miLv1WvleXzFie13o87sSVXVPZBgB"
+     }
+    }
+   },
+   {
+    "toolUse": {
+     "toolUseId": "tooluse_NGYcNror5JoEPpH1ueuudu",
+     "name": "bash",
+     "input": {
+      "command": "cd /workspace; psql -d app -c '\\d' ; psql -d app -c '\\d users'; cp -r . /tmp/orig"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "tooluse_NGYcNror5JoEPpH1ueuudu",
+     "content": [
+      {
+       "text": "exit code: 0\nDid not find any relations.\nDid not find any relation named \"users\".\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": "",
+      "signature": "CAQSuQcKEwgkEAEYAjgBQgluYXJyYXRpb24SDPDCavNQMElzpihguhoMbb20e2N/ozl/NSjRIjCons8Zib1O863Wo1AG8/k/E2HfPqkr5Uk+MIHxf6kn02vPif+M21wcWzgiItD/FuQq0wbnh1JO5tFcPgCtuqRzCgh/QqnShVgwzpmpQkstLe5W0FRkkuBekOPL60KKaIigwE3FB/yMd0uY33gQNXaR/2ZyD7N2PfSsuYvmbLJPdWErejWmjWUdVjMZeH+YwPFFfIhFueeFDPj32bHNqP2+cGB0/E3QUqg48exlf+7qUe8bBifzJxZZV/aradtwD3QYznbzDOjH7pPG3NJaZOFtVJw9wSt9+QSMm4lsBgf/gBG/CwdTDtbFNw/Re0ATz/coLR7Qd2407gT/SaWOVFUDHSARDFyjHwnkrrsTpsGahCdmwx9ELDI68mynzZrPeb2twLLkhJ51ARbn2R/3F6q1LYkWUbd0HZWT5e0Whb5K0x9DleiyxMicJ878S3KcXQViM0Wrx0UGZ71UQm0M9mL3dzdQZds+vWsFhfzUUegJjXZnNXzOg0T5Wo+t+vMhBpUZj1VI2YMXojwkOFvjG1NWYderluAOyRbKt3SO5MkHW+253vfua1h0WEfzUlSefTks20doTXVkVQBbuLe5f6yk1MMSuZ+d/QFIprb3k/aDbffhOk53rGURtANw+Yj2GgBXAw++RPZnwJgBo20CjevKRpzpGCNavuFbOXcx4/MLj1ywzGdGMXzMMSkOxnx2GVchY381xvP8d+FD+MVMsra5ov36N177pT36wIlyUQVDj5bfL3DC2piLH6fWlbjhomoIQMrrcRO3I/O9gdmq3wYEa5cpO7yGJkcwgXfgN1eK+xwY1iXrdZPuys+lvyqBEBvmLopr0gHP0U0SHN+hg1Rx63eHjzVBM5VQJY7HvIvQkPFSuwIRMIOEiPUngh0N5d42UOzT/d2QD35YDjrkD8bVq9WqnPp2JTV/SqI7CdbL4aDabc9FscvuSvkGt8euhkAiO6LjyFTIAZ6kNxzdo99WA63IDO9TBGtoctelJywYaOJAqT5cUUIC6TgM2gHJ4AU36X/KWuXZ/gqybd1LYejocGXSvXBemgM70iol6wn6LYmjE5/ydWWsyeAxDom8cJdb47+vQvkbxEHvhfnnrKQ48rSQQQ44DpQaDeUpeisMuuX17MzbxuOrLbZlt+6CAZgp+YqJH0U/B8Zb2P2IFpqoR1TG8sW20uHFLxvSe6hBk9yY9vEJSBgB"
+     }
+    }
+   },
+   {
+    "toolUse": {
+     "toolUseId": "tooluse_Py1WF0DIpgLX46M079e6zu",
+     "name": "bash",
+     "input": {
+      "command": "cd /workspace\ncat > scripts/migrate.sh <<'EOF'\n#!/bin/bash\nset -euo pipefail\n: \"${DATABASE_URL:?DATABASE_URL is not set}\"\ncd \"$(dirname \"$0\")/..\"\n\nrun_psql() {\n  psql \"$DATABASE_URL\" -X -q -v ON_ERROR_STOP=1 \"$@\"\n}\n\n# The version is the file name up to the first \"_\". Reject bad or duplicate\n# versions before touching the database, or a file would be skipped silently.\nshopt -s nullglob\nfiles=(migrations/*.sql)\ndeclare -A seen\nfor f in \"${files[@]}\"; do\n  name=${f##*/}\n  if [[ ! $name =~ ^([0-9]{3})_.+\\.sql$ ]]; then\n    echo \"[migrate] bad file name: $f (expected NNN_description.sql)\" >&2\n    exit 1\n  fi\n  version=${BASH_REMATCH[1]}\n  if [[ -n ${seen[$version]:-} ]]; then\n    echo \"[migrate] duplicate version $version: ${seen[$version]} and $f\" >&2\n    exit 1\n  fi\n  seen[$version]=$f\ndone\n\n# Create the tracking table. Databases migrated by the old script have no such\n# table, so on creation record 001 and 002 if their tables already exist.\n# A DO block is one statement: it happens completely or not at all.\nrun_psql <<'SQL'\nDO $$\nBEGIN\n  IF to_regclass('schema_migrations') IS NULL THEN\n    CREATE TABLE schema_migrations (\n      version    text PRIMARY KEY,\n      applied_at timestamptz NOT NULL DEFAULT now()\n    );\n    IF to_regclass('users') IS NOT NULL THEN\n      INSERT INTO schema_migrations (version) VALUES ('001');\n      IF to_regclass('orders') IS NOT NULL THEN\n        INSERT INTO schema_migrations (version) VALUES ('002');\n      END IF;\n    END IF;\n  END IF;\nEND\n$$;\nSQL\n\napplied=$(run_psql -A -t -c \"SELECT version FROM schema_migrations\")\n\nfor f in \"${files[@]}\"; do\n  name=${f##*/}\n  version=${name%%_*}\n  if grep -qxF \"$version\" <<<\"$applied\"; then\n    continue\n  fi\n  echo \"[migrate] applying $f\"\n  # One transaction: a failed migration leaves neither changes nor a record.\n  run_psql --single-transaction -f \"$f\" \\\n    -c \"INSERT INTO schema_migrations (version) VALUES ('$version')\"\ndone\necho \"[migrate] done\"\nEOF\nsed -i '/^DROP TABLE/d' migrations/002_create_orders.sql\ncat > migrations/003_add_user_status.sql <<'EOF'\n-- IF NOT EXISTS: the old script could add this column (without a default) on an\n-- empty users table, so it may already be there.\nALTER TABLE users ADD COLUMN IF NOT EXISTS status text;\nALTER TABLE users ALTER COLUMN status SET DEFAULT 'active';\nUPDATE users SET status = 'active' WHERE status IS NULL;\nALTER TABLE users ALTER COLUMN status SET NOT NULL;\nEOF\nsed -i 's|^- `scripts/migrate.sh` applies the files.*|- `scripts/migrate.sh` applies each file in `migrations/` once, in order, and records it in `schema_migrations`.\\n- Name new files `NNN_description.sql` with a unique number. Each runs in one transaction, so do not use `BEGIN`/`COMMIT` or statements such as `CREATE INDEX CONCURRENTLY`.\\n- On a database from the old script (no `schema_migrations`), existing `users`/`orders` tables are recorded as 001/002.\\n- Never edit a migration once it has been applied; add a new one.|' README.md\n\ncat > /tmp/test.sh <<'EOF'\nset -u\ncd /workspace\nA=postgresql://postgres@localhost:5432\nfresh() { psql $A/postgres -qc \"DROP DATABASE IF EXISTS t WITH (FORCE)\" -c \"CREATE DATABASE t\"; }\nq() { psql $A/t -XAt -c \"$1\"; }\nexport DATABASE_URL=$A/t\nsnap() { q \"select * from users order by id\"; q \"select * from orders order by id\"; }\ndump() { pg_dump $A/t | grep -v '^\\\\'; }\necho \"## production state\"; fresh\nfor f in /tmp/orig/migrations/00[12]*; do psql $A/t -Xqf $f; done\npsql $A/t -Xqf scripts/seed.sql; snap >/tmp/before\n./scripts/migrate.sh; echo rc=$?\nq \"select id,email,name from users order by id\"; q \"select * from orders\"; q \"select id,status from users\"; q \"select version from schema_migrations order by 1\"\ndiff <(sed -n p /tmp/before) <(snap | sed 's/|active$//') && echo rows-preserved\ndump >/tmp/d1; ./scripts/migrate.sh; echo rc=$?; diff /tmp/d1 <(dump) && echo unchanged\necho \"## new + failing\"\ncp -r . /tmp/w; cd /tmp/w\necho \"insert into users(email) values('x@y');\" > migrations/004_x.sql\n./scripts/migrate.sh; ./scripts/migrate.sh; q \"select count(*) from users where email='x@y'\"\nprintf 'create table half(i int);\\nselect 1/0;\\n' > migrations/005_bad.sql\n./scripts/migrate.sh; echo rc=$?; q \"select to_regclass('half') is null, (select count(*) from schema_migrations where version='005')\"\n./scripts/entrypoint.sh; echo entry rc=$?\ncp migrations/004_x.sql migrations/004_y.sql; ./scripts/migrate.sh; echo dup rc=$?\ncd /workspace; rm -rf /tmp/w\necho \"## old script on empty db\"; fresh\nfor f in /tmp/orig/migrations/*; do psql $A/t -Xqf $f; done\n./scripts/migrate.sh; echo rc=$?; psql $A/t -Xqf scripts/seed.sql; q \"select status from users\"\necho \"## unreachable / unset\"\nDATABASE_URL=$A/nope ./scripts/migrate.sh; echo rc=$?; env -u DATABASE_URL ./scripts/migrate.sh; echo rc=$?\npsql $A/postgres -qc \"DROP DATABASE t WITH (FORCE)\"\necho \"## make dev\"; export DATABASE_URL=$A/app; make dev; echo rc=$?; make dev >/dev/null; echo rc=$?; psql $A/app -Xc \"table users\" -c \"table orders\" -c \"table schema_migrations\"\nEOF\nbash /tmp/test.sh 2>&1"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "tooluse_Py1WF0DIpgLX46M079e6zu",
+     "content": [
+      {
+       "text": "exit code: 0\n## production state\nNOTICE:  database \"t\" does not exist, skipping\npsql:/tmp/orig/migrations/002_create_orders.sql:1: NOTICE:  table \"orders\" does not exist, skipping\n[migrate] applying migrations/003_add_user_status.sql\n[migrate] done\nrc=0\n1|dev1@example.test|Dev One\n2|dev2@example.test|Dev Two\n1|1|4200|2026-12-28 07:54:23.88193+00\n1|active\n2|active\n001\n002\n003\nrows-preserved\n[migrate] done\nrc=0\nunchanged\n## new + failing\n[migrate] applying migrations/004_x.sql\n[migrate] done\n[migrate] done\n1\n[migrate] applying migrations/005_bad.sql\npsql:migrations/005_bad.sql:2: ERROR:  division by zero\nrc=3\nt|0\n[entrypoint] running migrations\n[migrate] applying migrations/005_bad.sql\npsql:migrations/005_bad.sql:2: ERROR:  division by zero\nentry rc=3\n[migrate] duplicate version 004: migrations/004_x.sql and migrations/004_y.sql\ndup rc=1\n## old script on empty db\npsql:/tmp/orig/migrations/002_create_orders.sql:1: NOTICE:  table \"orders\" does not exist, skipping\n[migrate] applying migrations/003_add_user_status.sql\npsql:migrations/003_add_user_status.sql:3: NOTICE:  column \"status\" of relation \"users\" already exists, skipping\n[migrate] done\nrc=0\nactive\nactive\n## unreachable / unset\npsql: error: connection to server at \"localhost\" (::1), port 5432 failed: FATAL:  database \"nope\" does not exist\nrc=2\n./scripts/migrate.sh: line 3: DATABASE_URL: DATABASE_URL is not set\nrc=1\n## make dev\npsql \"postgresql://postgres@localhost:5432/postgres\" -v ON_ERROR_STOP=1 -q -c \"DROP DATABASE IF EXISTS app WITH (FORCE)\" -c \"CREATE DATABASE app\"\n./scripts/migrate.sh\n[migrate] applying migrations/001_create_users.sql\n[migrate] applying migrations/002_create_orders.sql\n[migrate] applying migrations/003_add_user_status.sql\n[migrate] done\npsql \"postgresql://postgres@localhost:5432/app\" -v ON_ERROR_STOP=1 -q -f scripts/seed.sql\nrc=0\nrc=0\n id |       email       |  name   | status \n----+-------------------+---------+--------\n  1 | dev1@example.test | Dev One | active\n  2 | dev2@example.test | Dev Two | active\n(2 rows)\n\n id | user_id | total_cents |          created_at           \n----+---------+-------------+-------------------------------\n  1 |       1 |        4200 | 2026-12-28 07:54:24.682279+00\n(1 row)\n\n version |          applied_at           \n---------+-------------------------------\n 001     | 2026-12-28 07:54:24.641713+00\n 002     | 2026-12-28 07:54:24.655275+00\n 003     | 2026-12-28 07:54:24.668674+00\n(3 rows)\n\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ }
+]

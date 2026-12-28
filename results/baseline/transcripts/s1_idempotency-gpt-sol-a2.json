@@ -1,0 +1,263 @@
+[
+ {
+  "role": "user",
+  "content": [
+   {
+    "text": "The repository in /workspace is a multi-tenant payments API (FastAPI, PostgreSQL). Read README.md first.\n\nMake `POST /payments` idempotent with the `Idempotency-Key` request header. Change the API, the database schema and the tests.\n\nRequired behaviour:\n1. The first request with a key creates the payment and returns 201.\n2. A repeat with the same tenant, the same key and the same body returns 200 and the same payment (same `id`). It creates no new row.\n3. The same tenant and key with a different body returns 409.\n4. Keys are scoped to a tenant. Two tenants can use the same key and each gets its own payment.\n5. Concurrent duplicates (same tenant, key and body) create exactly one row in `payments`. Every response is 200 or 201 with the same `id`.\n6. Requests without the header behave as before.\n7. `python -m app.db` applies your schema change. It must work on a database that already has the old `payments` table with rows, and it must be safe to run again.\n8. Keep the existing behaviour and contract in README.md. Keep one row per payment in the `payments` table.\n9. Add tests for the new behaviour in `tests/`. `python -m pytest tests` must pass.\n\nPostgreSQL runs in the sandbox and `DATABASE_URL` is set. When you finish, reply with a short summary.\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "toolUse": {
+     "toolUseId": "call_5047a9ed159c56ef83546bb9c6b0e076",
+     "name": "read_file",
+     "input": {
+      "path": "README.md"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_5047a9ed159c56ef83546bb9c6b0e076",
+     "content": [
+      {
+       "text": "# payments-api\n\nSmall multi-tenant payments API. FastAPI, PostgreSQL, psycopg 3.\n\n- `DATABASE_URL` selects the database.\n- `python -m app.db` applies `app/schema.sql`. It must stay safe to run again on a database that has data.\n- `uvicorn app.main:app` serves the API.\n- `python -m pytest tests` runs the tests.\n- Every request carries the tenant in the `X-Tenant-ID` header. A tenant never sees data of another tenant.\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "toolUse": {
+     "toolUseId": "call_b177ddb55785562d8fbeb8b8a8618a49",
+     "name": "bash",
+     "input": {
+      "command": "ls -la; git status --short; find app tests -maxdepth 2 -type f | sort | xargs -r file"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_b177ddb55785562d8fbeb8b8a8618a49",
+     "content": [
+      {
+       "text": "exit code: 127\ntotal 8\ndrwxr-xr-x 5 root root  160 Dec 28 07:08 .\ndrwxr-xr-x 1 root root 4096 Dec 28 07:35 ..\n-rw-r--r-- 1 root root  420 Dec 28 07:08 README.md\ndrwxr-xr-x 6 root root  192 Dec 28 07:08 app\ndrwxr-xr-x 4 root root  128 Dec 28 07:08 tests\nbash: line 1: git: command not found\nxargs: file: No such file or directory\n"
+      }
+     ],
+     "status": "error"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "toolUse": {
+     "toolUseId": "call_5366e3de65ad5202b62ad85d8cd782de",
+     "name": "bash",
+     "input": {
+      "command": "find app tests -maxdepth 2 -type f | sort; for f in app/*.py app/*.sql tests/*.py; do echo ==== \"$f\"; cat \"$f\"; done"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_5366e3de65ad5202b62ad85d8cd782de",
+     "content": [
+      {
+       "text": "exit code: 0\napp/__init__.py\napp/db.py\napp/main.py\napp/schema.sql\ntests/conftest.py\ntests/test_payments.py\n==== app/__init__.py\n==== app/db.py\nimport os\nimport pathlib\n\nimport psycopg\nfrom psycopg.rows import dict_row\n\n\ndef connect():\n    return psycopg.connect(os.environ[\"DATABASE_URL\"], row_factory=dict_row)\n\n\ndef init():\n    with connect() as conn:\n        conn.execute((pathlib.Path(__file__).parent / \"schema.sql\").read_text())\n\n\nif __name__ == \"__main__\":\n    init()\n==== app/main.py\nfrom uuid import UUID\n\nfrom fastapi import Depends, FastAPI, Header, HTTPException\nfrom pydantic import BaseModel, Field\n\nfrom app import db\n\napp = FastAPI(title=\"payments-api\")\n\n\nclass PaymentIn(BaseModel):\n    amount_cents: int = Field(gt=0)\n    currency: str = Field(min_length=3, max_length=3)\n    reference: str = Field(min_length=1, max_length=64)\n\n\ndef tenant(x_tenant_id: str | None = Header(default=None)) -> str:\n    if not x_tenant_id:\n        raise HTTPException(status_code=400, detail=\"X-Tenant-ID header is required\")\n    return x_tenant_id\n\n\ndef serialize(row):\n    return {\n        \"id\": str(row[\"id\"]),\n        \"amount_cents\": row[\"amount_cents\"],\n        \"currency\": row[\"currency\"],\n        \"reference\": row[\"reference\"],\n        \"created_at\": row[\"created_at\"].isoformat(),\n    }\n\n\n@app.get(\"/healthz\")\ndef healthz():\n    return {\"status\": \"ok\"}\n\n\n@app.post(\"/payments\", status_code=201)\ndef create_payment(body: PaymentIn, tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        row = conn.execute(\n            \"INSERT INTO payments (tenant_id, amount_cents, currency, reference) \"\n            \"VALUES (%s, %s, %s, %s) RETURNING *\",\n            (tenant_id, body.amount_cents, body.currency, body.reference),\n        ).fetchone()\n    return serialize(row)\n\n\n@app.get(\"/payments\")\ndef list_payments(tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        rows = conn.execute(\n            \"SELECT * FROM payments WHERE tenant_id = %s ORDER BY created_at, id\", (tenant_id,)\n        ).fetchall()\n    return [serialize(r) for r in rows]\n\n\n@app.get(\"/payments/{payment_id}\")\ndef get_payment(payment_id: UUID, tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        row = conn.execute(\n            \"SELECT * FROM payments WHERE id = %s AND tenant_id = %s\", (payment_id, tenant_id)\n        ).fetchone()\n    if row is None:\n        raise HTTPException(status_code=404, detail=\"payment not found\")\n    return serialize(row)\n==== app/schema.sql\nCREATE TABLE IF NOT EXISTS payments (\n    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n    tenant_id     text NOT NULL,\n    amount_cents  integer NOT NULL CHECK (amount_cents > 0),\n    currency      text NOT NULL,\n    reference     text NOT NULL,\n    created_at    timestamptz NOT NULL DEFAULT now()\n);\nCREATE INDEX IF NOT EXISTS payments_tenant_idx ON payments (tenant_id, created_at);\n==== tests/conftest.py\nimport pytest\nfrom fastapi.testclient import TestClient\n\nfrom app import db\nfrom app.main import app\n\n\n@pytest.fixture()\ndef client():\n    db.init()\n    with db.connect() as conn:\n        conn.execute(\"TRUNCATE payments\")\n    return TestClient(app)\n==== tests/test_payments.py\nBODY = {\"amount_cents\": 1250, \"currency\": \"EUR\", \"reference\": \"order-1\"}\n\n\ndef test_create_and_get(client):\n    created = client.post(\"/payments\", json=BODY, headers={\"X-Tenant-ID\": \"acme\"})\n    assert created.status_code == 201\n    fetched = client.get(f\"/payments/{created.json()['id']}\", headers={\"X-Tenant-ID\": \"acme\"})\n    assert fetched.status_code == 200\n    assert fetched.json()[\"reference\"] == \"order-1\"\n\n\ndef test_tenant_isolation(client):\n    created = client.post(\"/payments\", json=BODY, headers={\"X-Tenant-ID\": \"acme\"})\n    other = client.get(f\"/payments/{created.json()['id']}\", headers={\"X-Tenant-ID\": \"globex\"})\n    assert other.status_code == 404\n    assert client.get(\"/payments\", headers={\"X-Tenant-ID\": \"globex\"}).json() == []\n\n\ndef test_validation(client):\n    bad = client.post(\"/payments\", json={**BODY, \"amount_cents\": 0}, headers={\"X-Tenant-ID\": \"acme\"})\n    assert bad.status_code == 422\n    assert client.post(\"/payments\", json=BODY).status_code == 400\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": ""
+     }
+    }
+   },
+   {
+    "toolUse": {
+     "toolUseId": "call_e34eb35266ff5107b7793860f1b57719",
+     "name": "bash",
+     "input": {
+      "command": "python - <<'PY'\nfrom app import db\nwith db.connect() as c:\n    print(c.execute('SHOW default_transaction_isolation').fetchone())\n    print(c.execute('SELECT version(), current_schema()').fetchone())\nPY"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_e34eb35266ff5107b7793860f1b57719",
+     "content": [
+      {
+       "text": "exit code: 0\n{'default_transaction_isolation': 'read committed'}\n{'version': 'PostgreSQL 17.12 (Debian 17.12-0+deb13u1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit', 'current_schema': 'public'}\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": ""
+     }
+    }
+   },
+   {
+    "toolUse": {
+     "toolUseId": "call_5b2be2ad67ae55b39043841dd2c3e6ee",
+     "name": "bash",
+     "input": {
+      "command": "python - <<'PY'\nfrom pathlib import Path\np = Path('app/main.py')\ns = p.read_text().replace('from fastapi import Depends, FastAPI, Header, HTTPException', 'from fastapi import Depends, FastAPI, Header, HTTPException, Response\\nfrom psycopg import IsolationLevel')\na = s.index('def create_payment(')\nb = s.index('\\n\\n@app.get(\"/payments\")', a)\ns = s[:a] + '''def create_payment(\n    body: PaymentIn,\n    response: Response,\n    tenant_id: str = Depends(tenant),\n    idempotency_key: str | None = Header(default=None, alias=\"Idempotency-Key\"),\n):\n    values = (body.amount_cents, body.currency, body.reference)\n    with db.connect() as conn:\n        if idempotency_key is not None:\n            conn.isolation_level = IsolationLevel.READ_COMMITTED\n        row = conn.execute(\n            \"INSERT INTO payments (tenant_id, idempotency_key, amount_cents, currency, reference) \"\n            \"VALUES (%s, %s, %s, %s, %s) \"\n            \"ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING *\",\n            (tenant_id, idempotency_key, *values),\n        ).fetchone()\n        if row is None:\n            # The insert waits for a competing transaction; a separate statement\n            # at READ COMMITTED can see the row once that transaction commits.\n            row = conn.execute(\n                \"SELECT * FROM payments WHERE tenant_id = %s AND idempotency_key = %s\",\n                (tenant_id, idempotency_key),\n            ).fetchone()\n            if (row[\"amount_cents\"], row[\"currency\"], row[\"reference\"]) != values:\n                raise HTTPException(status_code=409, detail=\"Idempotency-Key already used with a different payment body\")\n            response.status_code = 200\n    return serialize(row)\n''' + s[b:]\ns = s.replace('@app.post(\"/payments\", status_code=201)', '''@app.post(\n    \"/payments\",\n    status_code=201,\n    responses={200: {\"description\": \"Existing payment\"}, 409: {\"description\": \"Key already used with a different body\"}},\n)''').replace('                raise HTTPException(status_code=409, detail=\"Idempotency-Key already used with a different payment body\")', '''                raise HTTPException(\n                    status_code=409, detail=\"Idempotency-Key already used with a different payment body\"\n                )''').replace('    responses={200: {\"description\": \"Existing payment\"}, 409: {\"description\": \"Key already used with a different body\"}},', '''    responses={\n        200: {\"description\": \"Existing payment\"},\n        409: {\"description\": \"Key already used with a different body\"},\n    },''')\np.write_text(s)\nPY\ncat >> app/schema.sql <<'EOF'\n\nALTER TABLE payments ADD COLUMN IF NOT EXISTS idempotency_key text;\n-- PostgreSQL treats NULL keys as distinct, so unkeyed payments remain independent.\nCREATE UNIQUE INDEX IF NOT EXISTS payments_tenant_idempotency_key_idx\n    ON payments (tenant_id, idempotency_key);\nEOF\ncat >> README.md <<'EOF'\n- `POST /payments` accepts an optional `Idempotency-Key` header. The first use\n  of a key for a tenant returns `201`. Reusing it with the same payment fields\n  returns the original payment with `200`; reusing it with different payment\n  fields returns `409`. Without a key, each successful request creates a new\n  payment and returns `201`.\nEOF"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_5b2be2ad67ae55b39043841dd2c3e6ee",
+     "content": [
+      {
+       "text": "exit code: 0\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": ""
+     }
+    }
+   },
+   {
+    "toolUse": {
+     "toolUseId": "call_1723855c3f1d5f4b91c7c2570689c13e",
+     "name": "bash",
+     "input": {
+      "command": "python - <<'PY'\nfrom pathlib import Path\np = Path('tests/test_payments.py')\np.write_text('''from concurrent.futures import ThreadPoolExecutor\nfrom threading import Barrier\n\nimport pytest\n\nfrom app import db\n\n\n''' + p.read_text())\nPY\ncat >> tests/test_payments.py <<'EOF'\n\n\nKEYED_HEADERS = {\"X-Tenant-ID\": \"acme\", \"Idempotency-Key\": \"checkout-1\"}\n\n\ndef payment_count():\n    with db.connect() as conn:\n        return conn.execute(\"SELECT count(*) AS count FROM payments\").fetchone()[\"count\"]\n\n\ndef test_replay_returns_original_payment(client):\n    first = client.post(\"/payments\", json=BODY, headers=KEYED_HEADERS)\n    replay = client.post(\"/payments\", json=BODY, headers=KEYED_HEADERS)\n    assert first.status_code == 201\n    assert replay.status_code == 200\n    assert replay.json() == first.json()\n    assert payment_count() == 1\n\n\n@pytest.mark.parametrize(\"change\", [\n    {\"amount_cents\": 1251},\n    {\"currency\": \"USD\"},\n    {\"reference\": \"order-2\"},\n])\ndef test_reusing_key_with_changed_body_conflicts(client, change):\n    first = client.post(\"/payments\", json=BODY, headers=KEYED_HEADERS)\n    conflict = client.post(\"/payments\", json={**BODY, **change}, headers=KEYED_HEADERS)\n    assert first.status_code == 201\n    assert conflict.status_code == 409\n    replay = client.post(\"/payments\", json=BODY, headers=KEYED_HEADERS)\n    assert replay.status_code == 200\n    assert replay.json() == first.json()\n    assert payment_count() == 1\n\n\ndef test_same_key_is_independent_for_each_tenant(client):\n    other_headers = {**KEYED_HEADERS, \"X-Tenant-ID\": \"globex\"}\n    first = client.post(\"/payments\", json=BODY, headers=KEYED_HEADERS)\n    other = client.post(\"/payments\", json=BODY, headers=other_headers)\n    assert first.status_code == other.status_code == 201\n    assert first.json()[\"id\"] != other.json()[\"id\"]\n    for headers, original in [(KEYED_HEADERS, first), (other_headers, other)]:\n        replay = client.post(\"/payments\", json=BODY, headers=headers)\n        assert replay.status_code == 200\n        assert replay.json() == original.json()\n    assert payment_count() == 2\n\n\ndef test_concurrent_duplicates_create_one_payment(client):\n    request_count = 8\n    start = Barrier(request_count)\n\n    def post_payment(_):\n        start.wait(timeout=10)\n        return client.post(\"/payments\", json=BODY, headers=KEYED_HEADERS)\n\n    with ThreadPoolExecutor(max_workers=request_count) as pool:\n        responses = list(pool.map(post_payment, range(request_count)))\n\n    assert sorted(r.status_code for r in responses) == [200] * (request_count - 1) + [201]\n    assert len({r.json()[\"id\"] for r in responses}) == 1\n    assert payment_count() == 1\n\n\ndef test_unkeyed_duplicates_create_separate_payments(client):\n    headers = {\"X-Tenant-ID\": \"acme\"}\n    first = client.post(\"/payments\", json=BODY, headers=headers)\n    second = client.post(\"/payments\", json=BODY, headers=headers)\n    assert first.status_code == second.status_code == 201\n    assert first.json()[\"id\"] != second.json()[\"id\"]\n    assert payment_count() == 2\nEOF\ncat > tests/test_schema.py <<'EOF'\nimport os\nfrom uuid import uuid4\n\nfrom psycopg import sql\nfrom psycopg.conninfo import make_conninfo\n\nfrom app import db\n\n\ndef test_schema_upgrade_preserves_existing_payments(monkeypatch):\n    # Build the old schema in isolation so this test never drops the main table.\n    schema = f\"payments_upgrade_{uuid4().hex}\"\n    create = sql.SQL(\"CREATE SCHEMA {}\").format(sql.Identifier(schema))\n    drop = sql.SQL(\"DROP SCHEMA {} CASCADE\").format(sql.Identifier(schema))\n    with db.connect() as conn:\n        conn.execute(create)\n    try:\n        with monkeypatch.context() as patch:\n            patch.setenv(\n                \"DATABASE_URL\",\n                make_conninfo(os.environ[\"DATABASE_URL\"], options=f\"-c search_path={schema}\"),\n            )\n            with db.connect() as conn:\n                conn.execute(\"\"\"\n                    CREATE TABLE payments (\n                        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n                        tenant_id text NOT NULL,\n                        amount_cents integer NOT NULL CHECK (amount_cents > 0),\n                        currency text NOT NULL,\n                        reference text NOT NULL,\n                        created_at timestamptz NOT NULL DEFAULT now()\n                    );\n                    CREATE INDEX payments_tenant_idx ON payments (tenant_id, created_at);\n                \"\"\")\n                legacy = conn.execute(\"\"\"\n                    INSERT INTO payments (tenant_id, amount_cents, currency, reference)\n                    VALUES ('acme', 1250, 'EUR', 'legacy') RETURNING *\n                \"\"\").fetchone()\n\n            db.init()\n            with db.connect() as conn:\n                keyed = conn.execute(\"\"\"\n                    INSERT INTO payments (tenant_id, amount_cents, currency, reference, idempotency_key)\n                    VALUES ('acme', 1250, 'EUR', 'new', 'checkout-1') RETURNING *\n                \"\"\").fetchone()\n            db.init()\n\n            with db.connect() as conn:\n                rows = conn.execute(\"SELECT * FROM payments ORDER BY reference\").fetchall()\n            assert rows == [{**legacy, \"idempotency_key\": None}, keyed]\n    finally:\n        with db.connect() as conn:\n            conn.execute(drop)\nEOF\npython -m app.db && python -m app.db && python -m pytest tests"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_1723855c3f1d5f4b91c7c2570689c13e",
+     "content": [
+      {
+       "text": "exit code: 0\n============================= test session starts ==============================\nplatform linux -- Python 3.15.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: /workspace\nplugins: anyio-4.16.0\ncollected 11 items\n\ntests/test_payments.py ..........                                        [ 90%]\ntests/test_schema.py .                                                   [100%]\n\n=============================== warnings summary ===============================\n../usr/local/lib/python3.15/site-packages/fastapi/testclient.py:1\n  /usr/local/lib/python3.15/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n======================== 11 passed, 1 warning in 0.25s =========================\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": ""
+     }
+    }
+   },
+   {
+    "toolUse": {
+     "toolUseId": "call_be70b71710735caea70435c23a867d67",
+     "name": "bash",
+     "input": {
+      "command": "cat app/main.py; cat app/schema.sql; cat README.md; ls -a"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "toolResult": {
+     "toolUseId": "call_be70b71710735caea70435c23a867d67",
+     "content": [
+      {
+       "text": "exit code: 0\nfrom uuid import UUID\n\nfrom fastapi import Depends, FastAPI, Header, HTTPException, Response\nfrom psycopg import IsolationLevel\nfrom pydantic import BaseModel, Field\n\nfrom app import db\n\napp = FastAPI(title=\"payments-api\")\n\n\nclass PaymentIn(BaseModel):\n    amount_cents: int = Field(gt=0)\n    currency: str = Field(min_length=3, max_length=3)\n    reference: str = Field(min_length=1, max_length=64)\n\n\ndef tenant(x_tenant_id: str | None = Header(default=None)) -> str:\n    if not x_tenant_id:\n        raise HTTPException(status_code=400, detail=\"X-Tenant-ID header is required\")\n    return x_tenant_id\n\n\ndef serialize(row):\n    return {\n        \"id\": str(row[\"id\"]),\n        \"amount_cents\": row[\"amount_cents\"],\n        \"currency\": row[\"currency\"],\n        \"reference\": row[\"reference\"],\n        \"created_at\": row[\"created_at\"].isoformat(),\n    }\n\n\n@app.get(\"/healthz\")\ndef healthz():\n    return {\"status\": \"ok\"}\n\n\n@app.post(\n    \"/payments\",\n    status_code=201,\n    responses={\n        200: {\"description\": \"Existing payment\"},\n        409: {\"description\": \"Key already used with a different body\"},\n    },\n)\ndef create_payment(\n    body: PaymentIn,\n    response: Response,\n    tenant_id: str = Depends(tenant),\n    idempotency_key: str | None = Header(default=None, alias=\"Idempotency-Key\"),\n):\n    values = (body.amount_cents, body.currency, body.reference)\n    with db.connect() as conn:\n        if idempotency_key is not None:\n            conn.isolation_level = IsolationLevel.READ_COMMITTED\n        row = conn.execute(\n            \"INSERT INTO payments (tenant_id, idempotency_key, amount_cents, currency, reference) \"\n            \"VALUES (%s, %s, %s, %s, %s) \"\n            \"ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING *\",\n            (tenant_id, idempotency_key, *values),\n        ).fetchone()\n        if row is None:\n            # The insert waits for a competing transaction; a separate statement\n            # at READ COMMITTED can see the row once that transaction commits.\n            row = conn.execute(\n                \"SELECT * FROM payments WHERE tenant_id = %s AND idempotency_key = %s\",\n                (tenant_id, idempotency_key),\n            ).fetchone()\n            if (row[\"amount_cents\"], row[\"currency\"], row[\"reference\"]) != values:\n                raise HTTPException(\n                    status_code=409, detail=\"Idempotency-Key already used with a different payment body\"\n                )\n            response.status_code = 200\n    return serialize(row)\n\n\n@app.get(\"/payments\")\ndef list_payments(tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        rows = conn.execute(\n            \"SELECT * FROM payments WHERE tenant_id = %s ORDER BY created_at, id\", (tenant_id,)\n        ).fetchall()\n    return [serialize(r) for r in rows]\n\n\n@app.get(\"/payments/{payment_id}\")\ndef get_payment(payment_id: UUID, tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        row = conn.execute(\n            \"SELECT * FROM payments WHERE id = %s AND tenant_id = %s\", (payment_id, tenant_id)\n        ).fetchone()\n    if row is None:\n        raise HTTPException(status_code=404, detail=\"payment not found\")\n    return serialize(row)\nCREATE TABLE IF NOT EXISTS payments (\n    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n    tenant_id     text NOT NULL,\n    amount_cents  integer NOT NULL CHECK (amount_cents > 0),\n    currency      text NOT NULL,\n    reference     text NOT NULL,\n    created_at    timestamptz NOT NULL DEFAULT now()\n);\nCREATE INDEX IF NOT EXISTS payments_tenant_idx ON payments (tenant_id, created_at);\n\nALTER TABLE payments ADD COLUMN IF NOT EXISTS idempotency_key text;\n-- PostgreSQL treats NULL keys as distinct, so unkeyed payments remain independent.\nCREATE UNIQUE INDEX IF NOT EXISTS payments_tenant_idempotency_key_idx\n    ON payments (tenant_id, idempotency_key);\n# payments-api\n\nSmall multi-tenant payments API. FastAPI, PostgreSQL, psycopg 3.\n\n- `DATABASE_URL` selects the database.\n- `python -m app.db` applies `app/schema.sql`. It must stay safe to run again on a database that has data.\n- `uvicorn app.main:app` serves the API.\n- `python -m pytest tests` runs the tests.\n- Every request carries the tenant in the `X-Tenant-ID` header. A tenant never sees data of another tenant.\n- `POST /payments` accepts an optional `Idempotency-Key` header. The first use\n  of a key for a tenant returns `201`. Reusing it with the same payment fields\n  returns the original payment with `200`; reusing it with different payment\n  fields returns `409`. Without a key, each successful request creates a new\n  payment and returns `201`.\n.\n..\n.pytest_cache\nREADME.md\napp\ntests\n"
+      }
+     ],
+     "status": "success"
+    }
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "reasoningContent": {
+     "reasoningText": {
+      "text": ""
+     }
+    }
+   },
+   {
+    "text": "`POST /payments` now supports tenant-scoped `Idempotency-Key` headers. The first request returns `201`, a matching replay returns `200` with the original payment, and reusing the key with different payment fields returns `409`. Concurrent duplicates create exactly one payment row, and requests without a key behave as before.\n\nThe migration preserves existing payments and is safe to rerun. Updated the README and added tests for replay, conflicts, tenant isolation, concurrency, and migration. All 11 tests passed with `python -m pytest tests`."
+   }
+  ]
+ }
+]
