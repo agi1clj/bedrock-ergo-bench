@@ -20,7 +20,7 @@ def client():
 CACHE_POINT = {"cachePoint": {"type": "default"}}
 
 
-def converse(brt, model_id, system, messages, tools, cache_points=False):
+def converse(brt, model_id, system, messages, tools, cache_points=False, extra_fields=None):
     """Returns (assistant_message, stats). No retries here; the caller counts them.
 
     cache_points adds explicit cache points after the system prompt and the newest message.
@@ -30,7 +30,9 @@ def converse(brt, model_id, system, messages, tools, cache_points=False):
     if cache_points:
         system_blocks.append(CACHE_POINT)
         messages = messages[:-1] + [{**messages[-1], "content": messages[-1]["content"] + [CACHE_POINT]}]
+    extra = {"additionalModelRequestFields": extra_fields} if extra_fields else {}
     resp = brt.converse_stream(
+        **extra,
         modelId=model_id,
         system=system_blocks,
         messages=messages,
@@ -54,12 +56,17 @@ def converse(brt, model_id, system, messages, tools, cache_points=False):
             elif "toolUse" in delta:
                 blocks[i]["toolUse"]["input"] += delta["toolUse"].get("input", "")
             elif "reasoningContent" in delta:
-                r = blocks.setdefault(i, {"reasoningContent": {"reasoningText": {"text": ""}}})
-                rt = r["reasoningContent"]["reasoningText"]
+                # Reasoning must go back to the model unchanged: readable text with its signature, or the encrypted bytes.
                 rc = delta["reasoningContent"]
-                rt["text"] += rc.get("text", "")
-                if "signature" in rc:
-                    rt["signature"] = rc["signature"]
+                if "redactedContent" in rc:
+                    r = blocks.setdefault(i, {"reasoningContent": {"redactedContent": b""}})
+                    r["reasoningContent"]["redactedContent"] += rc["redactedContent"]
+                else:
+                    r = blocks.setdefault(i, {"reasoningContent": {"reasoningText": {"text": ""}}})
+                    rt = r["reasoningContent"]["reasoningText"]
+                    rt["text"] += rc.get("text", "")
+                    if "signature" in rc:
+                        rt["signature"] = rc["signature"]
         elif "messageStop" in ev:
             stop = ev["messageStop"]["stopReason"]
         elif "metadata" in ev:
