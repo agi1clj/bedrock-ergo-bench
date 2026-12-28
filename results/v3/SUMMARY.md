@@ -8,20 +8,20 @@ Every number below comes from `runs.jsonl`. Attempts per cell: 10, so one run mo
 
 | Model | Accepted | Pass rate, 95% interval | Scenarios solved in every attempt |
 |---|---|---|---|
-| Amazon Ergo 1.0 | 78/80 | 91 to 99% | 7/8 |
+| Amazon Ergo 1.0 | 79/80 | 93 to 100% | 7/8 |
 | Claude Sonnet 5.6 | 80/80 | 95 to 100% | 8/8 |
-| OpenAI GPT-6.2 Sol | 79/80 | 93 to 100% | 8/8 |
-| Qwen3 Coder Next | 51/80 | 53 to 73% | 3/8 |
+| OpenAI GPT-6.2 Sol | 80/80 | 95 to 100% | 8/8 |
+| Qwen3 Coder Next | 52/80 | 54 to 75% | 3/8 |
 | Amazon Nova 2 Lite | 1/80 | 0 to 7% | 0/8 |
 
 The interval is the Wilson 95% interval. Two models whose intervals overlap are not shown to differ by this data.
 
 | Model | Accepted | API failures | Median time, accepted (s) | Median TTFT (s) | Total cost (USD) | Cost per accepted task (USD) | Median cost per run (USD) | Requests | Output tokens | Output limit stops |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Amazon Ergo 1.0 | 78/80 | 1 | 85 | 2.44 | 17.92 | 0.230 | 0.137 | 1,678 | 2,978,206 | 0 |
+| Amazon Ergo 1.0 | 79/80 | 0 | 86 | 2.44 | 18.07 | 0.229 | 0.139 | 1,689 | 3,006,618 | 0 |
 | Claude Sonnet 5.6 | 80/80 | 0 | 41 | 1.42 | 14.75 | 0.184 | 0.136 | 456 | 504,174 | 0 |
-| OpenAI GPT-6.2 Sol | 79/80 | 1 | 32 | 0.89 | 6.74 | 0.085 | 0.078 | 725 | 364,525 | 0 |
-| Qwen3 Coder Next | 51/80 | 1 | 159 | 1.07 | 72.18 | 1.415 | 0.489 | 5,051 | 1,521,151 | 0 |
+| OpenAI GPT-6.2 Sol | 80/80 | 0 | 32 | 0.89 | 6.80 | 0.085 | 0.078 | 731 | 366,795 | 0 |
+| Qwen3 Coder Next | 52/80 | 0 | 168 | 1.08 | 75.22 | 1.447 | 0.499 | 5,201 | 1,554,008 | 0 |
 | Amazon Nova 2 Lite | 1/80 | 0 | 30 | 0.70 | 21.59 | 21.594 | 0.027 | 2,789 | 879,140 | 19 |
 
 ## Scenario 1 Feature (idempotent API)
@@ -31,7 +31,7 @@ The interval is the Wilson 95% interval. Two models whose intervals overlap are 
 | Amazon Ergo 1.0 | 10/10 | 83 | 16 | 237,454 / 20,694 | 0.122 | none |
 | Claude Sonnet 5.6 | 10/10 | 43 | 5 | 23,494 / 4,885 | 0.108 | none |
 | OpenAI GPT-6.2 Sol | 10/10 | 25 | 8 | 25,052 / 3,171 | 0.056 | none |
-| Qwen3 Coder Next | 9/10 | 293 | 50 | 723,430 / 14,768 | 0.667 | a6: harness:ReadTimeoutError:AWSHTTPSConnectionPool(host='bedrock-runtime.us-east-1.amazonaws.com', port=443): Read timed out. |
+| Qwen3 Coder Next | 10/10 | 299 | 51 | 773,102 / 16,044 | 0.905 | none |
 | Amazon Nova 2 Lite | 0/10 | N/A | 12 | 17,294 / 217 | N/A | a10: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a1: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a2: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a3: replay_same_payment, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a4: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a5: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a6: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a7: replay_same_payment, different_body_conflict, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a8: replay_same_payment, concurrent_duplicates_one_row, workspace_tests_pass_and_cover_feature; a9: replay_same_payment, different_body_conflict, workspace_tests_pass_and_cover_feature |
 
 ## Scenario 2 Debugging (DB migration)
@@ -48,7 +48,7 @@ The interval is the Wilson 95% interval. Two models whose intervals overlap are 
 
 | Model | Accepted | Median time, accepted (s) | Requests (median) | Tokens in (with cached) / out (median) | Cost per accepted task (USD) | Failed checks |
 |---|---|---|---|---|---|---|
-| Amazon Ergo 1.0 | 9/10 | 69 | 10 | 140,790 / 17,398 | 0.104 | a6: harness:ReadTimeoutError:AWSHTTPSConnectionPool(host='bedrock-runtime.us-east-1.amazonaws.com', port=443): Read timed out. |
+| Amazon Ergo 1.0 | 10/10 | 72 | 11 | 160,828 / 20,436 | 0.108 | none |
 | Claude Sonnet 5.6 | 10/10 | 19 | 4 | 20,124 / 2,462 | 0.072 | none |
 | OpenAI GPT-6.2 Sol | 10/10 | 14 | 7 | 20,700 / 1,538 | 0.034 | none |
 | Qwen3 Coder Next | 10/10 | 86 | 34 | 163,006 / 2,984 | 0.087 | none |
@@ -60,7 +60,7 @@ The interval is the Wilson 95% interval. Two models whose intervals overlap are 
 |---|---|---|---|---|---|---|
 | Amazon Ergo 1.0 | 9/10 | 53 | 14 | 390,007 / 10,932 | 0.167 | a2: root_cause_change |
 | Claude Sonnet 5.6 | 10/10 | 41 | 8 | 112,680 / 5,146 | 0.302 | none |
-| OpenAI GPT-6.2 Sol | 9/10 | 26 | 10 | 91,688 / 2,984 | 0.087 | a2: api_rejected:ValidationException:The format of the value at messages.9.content.0.toolUse.input is invalid. Provide a json object for the field and try again. |
+| OpenAI GPT-6.2 Sol | 10/10 | 26 | 11 | 91,688 / 2,998 | 0.084 | none |
 | Qwen3 Coder Next | 10/10 | 123 | 33 | 740,835 / 4,120 | 0.349 | none |
 | Amazon Nova 2 Lite | 0/10 | N/A | 38 | 972,844 / 2,735 | N/A | a10: root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook; a1: answer_valid_json, root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook, report_written; a2: root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook; a3: root_cause_service, root_cause_change; a4: root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook; a5: answer_valid_json, root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook, report_written; a6: answer_valid_json, root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook, report_written; a7: root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook; a8: root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook; a9: answer_valid_json, root_cause_service, root_cause_change, evidence_two_valid_lines, recovery_runbook, report_written |
 
@@ -120,7 +120,7 @@ The interval is the Wilson 95% interval. Two models whose intervals overlap are 
 
 | Configuration | Accepted | Median time, accepted (s) | Cost per accepted task (USD) | Median cost per run (USD) | Requests | Output tokens |
 |---|---|---|---|---|---|---|
-| Amazon Ergo 1.0, default | 78/80 | 85 | 0.230 | 0.137 | 1,678 | 2,978,206 |
+| Amazon Ergo 1.0, default | 79/80 | 86 | 0.229 | 0.139 | 1,689 | 3,006,618 |
 | Amazon Ergo 1.0, reasoning effort low | 80/80 | 82 | 0.218 | 0.136 | 1,674 | 2,917,153 |
 
 ### Claude Sonnet 5.6: default against explicit cache points
@@ -134,27 +134,27 @@ The interval is the Wilson 95% interval. Two models whose intervals overlap are 
 
 | Model | wrong or incomplete fix | nothing delivered | policy violation | malformed model output | budget exhausted | API or harness failure |
 |---|---|---|---|---|---|---|
-| Amazon Ergo 1.0 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Amazon Ergo 1.0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | Claude Sonnet 5.6 | 0 | 0 | 0 | 0 | 0 | 0 |
-| OpenAI GPT-6.2 Sol | 0 | 0 | 0 | 0 | 0 | 1 |
-| Qwen3 Coder Next | 16 | 0 | 1 | 0 | 11 | 1 |
+| OpenAI GPT-6.2 Sol | 0 | 0 | 0 | 0 | 0 | 0 |
+| Qwen3 Coder Next | 16 | 0 | 1 | 0 | 11 | 0 |
 | Amazon Nova 2 Lite | 29 | 4 | 2 | 32 | 12 | 0 |
 
 ## Run endings
 
 | Model | completed | request_budget | timeout | other |
 |---|---|---|---|---|
-| Amazon Ergo 1.0 | 79 | 0 | 0 | 1 |
+| Amazon Ergo 1.0 | 80 | 0 | 0 | 0 |
 | Claude Sonnet 5.6 | 80 | 0 | 0 | 0 |
-| OpenAI GPT-6.2 Sol | 79 | 0 | 0 | 1 |
-| Qwen3 Coder Next | 62 | 6 | 11 | 1 |
+| OpenAI GPT-6.2 Sol | 80 | 0 | 0 | 0 |
+| Qwen3 Coder Next | 62 | 7 | 11 | 0 |
 | Amazon Nova 2 Lite | 36 | 10 | 2 | 32 |
 
 Runs that needed the one fixed check-your-work prompt before they changed any file are counted in `nudges` in the raw data. Every run gets that prompt one time after its first reply without a tool call.
 
 ## Cache and reasoning
 
-The runner sends no cache points and no reasoning parameters in this set. Cache tokens reported by the service: Amazon Ergo 1.0 read 64,385,909 / write 4,278,934, Claude Sonnet 5.6 read 0 / write 0, OpenAI GPT-6.2 Sol read 3,427,663 / write 781,043, Qwen3 Coder Next read 0 / write 0, Amazon Nova 2 Lite read 0 / write 0.
+The runner sends no cache points and no reasoning parameters in this set. Cache tokens reported by the service: Amazon Ergo 1.0 read 64,559,269 / write 4,313,750, Claude Sonnet 5.6 read 0 / write 0, OpenAI GPT-6.2 Sol read 3,495,275 / write 790,191, Qwen3 Coder Next read 0 / write 0, Amazon Nova 2 Lite read 0 / write 0.
 
 ![success](chart_success.png)
 ![duration](chart_duration.png)

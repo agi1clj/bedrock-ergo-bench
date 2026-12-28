@@ -31,3 +31,7 @@ The first published result set is kept in `results/v1-superseded/` and `results/
 2. Every reference fix is graded 4 times under parallel load.
 3. One attempt of every scenario on every model runs first. Every failure of a model that passes most tasks is read before the full run starts.
 4. A separate reviewer recomputes every published number from the raw rows.
+
+## Three lost runs repeated (2026-12-28)
+
+In the 400-run set, the harness lost three runs before a result existed: two network read timeouts (`s3_helm-ergo-a6`, `s1_idempotency-qwen-a6`) and one request that the API rejected (`s4_incident-gpt-sol-a2`). These runs were not graded. Each one was run one more time, with the same runner and limits, so every cell has ten graded runs. All three passed. The original rows are kept in `results/v3/runs.lost.jsonl`. No graded run was repeated.
