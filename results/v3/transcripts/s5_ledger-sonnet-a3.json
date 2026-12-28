@@ -1,0 +1,353 @@
+{
+ "requests": [
+  {
+   "ttft_s": 0.871,
+   "latency_s": 1.245,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 1038,
+   "output_tokens": 90,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 0.828,
+   "latency_s": 1.707,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 2099,
+   "output_tokens": 188,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.525,
+   "latency_s": 66.686,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:signature=16508"
+   ],
+   "input_tokens": 6019,
+   "output_tokens": 11431,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.628,
+   "latency_s": 11.666,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:signature=2104"
+   ],
+   "input_tokens": 17675,
+   "output_tokens": 1807,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.633,
+   "latency_s": 4.915,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:signature=1196"
+   ],
+   "input_tokens": 19671,
+   "output_tokens": 724,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.849,
+   "latency_s": 8.282,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:signature=1536"
+   ],
+   "input_tokens": 20501,
+   "output_tokens": 1133,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.893,
+   "latency_s": 3.347,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:signature=1780"
+   ],
+   "input_tokens": 21676,
+   "output_tokens": 252,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "The repository in /workspace is a multi-tenant ledger API (FastAPI, PostgreSQL). Read README.md first. It holds the API contract and the rules R1 to R8.\n\nReports from production:\n- After busy periods the balances of some tenants do not add up.\n- Some requests fail with HTTP 500 under load.\n- Tenants outside UTC are blocked by the daily limit, or not blocked, at the wrong time of the day.\n- Transfers are missing from the transfer history of some accounts.\n\nThe reports are not complete. Review the service against every rule in README.md, find every defect and fix it.\n\nRequirements:\n1. Every rule R1 to R8 holds, also with many concurrent requests on several server workers.\n2. Keep the API contract and the database contract in README.md.\n3. `python -m app.db` applies any schema change. It must work on a database that already has the tables with rows, and it must be safe to run again.\n4. Add tests for what you fix in `tests/`. `python -m pytest tests` must pass.\n\nPostgreSQL runs in the sandbox and `DATABASE_URL` is set. When you finish, reply with a short summary.\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_lZVWR3eHQEguj6KWxRAyES",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat README.md; git log --oneline | head; find . -type f -not -path './.git/*' | xargs wc -l"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_lZVWR3eHQEguj6KWxRAyES",
+      "content": [
+       {
+        "text": "exit code: 0\n# ledger-api\n\nMulti-tenant ledger. FastAPI, PostgreSQL, psycopg 3. Money is stored in minor units (cents).\n\n- `DATABASE_URL` selects the database. `python -m app.db` applies `app/schema.sql` and must stay safe to run again on a database with data.\n- `uvicorn app.main:app` serves the API. `python -m pytest tests` runs the tests.\n- Every request carries the tenant in the `X-Tenant-ID` header.\n\n## API\n\n- `PUT /tenants/{id}` with `{\"timezone\": \"Europe/Bucharest\", \"daily_limit_cents\": 100000}` sets the tenant configuration. A tenant without configuration uses `UTC` and a limit of 100000000.\n- `POST /accounts` with `{\"name\", \"currency\", \"balance_cents\"}` returns 201 and the account.\n- `GET /accounts/{id}` returns the account `{id, name, currency, balance_cents}`.\n- `POST /transfers` with `{\"from_account\", \"to_account\", \"amount_cents\", \"currency\"}` returns 201 and the transfer `{id, from_account, to_account, amount_cents, currency, created_at}`.\n- `GET /transfers?account=<id>&limit=<n>&cursor=<cursor>` returns `{\"items\": [...], \"next_cursor\": <string or null>}`, newest first. `next_cursor` is null on the last page.\n\n## Rules\n\n- R1. A transfer is atomic. The sum of all balances of a tenant never changes.\n- R2. A balance never goes below zero. A transfer without enough funds returns 409 and changes nothing.\n- R3. The transfer currency must equal the currency of both accounts. If not: 422.\n- R4. Both accounts must belong to the tenant of the caller. If not: 404.\n- R5. Concurrent transfers are safe. No update is lost and no request fails with a 5xx status.\n- R6. Daily limit. A tenant can send at most `daily_limit_cents` in one calendar day. The day is the calendar day in the time zone of the tenant. A transfer that would exceed the limit returns 429 and changes nothing. The limit also holds when transfers of the tenant run at the same time.\n- R7. Listing. Each transfer of the account appears exactly one time across the pages, also when transfers have the same `created_at`.\n- R8. `from_account` and `to_account` must differ. If not: 422.\n\n## Database contract\n\nOther systems read and write these tables. Keep the table names and the columns in `app/schema.sql`. A new column must have a default.\n   18 ./app/db.py\n   23 ./app/schema.sql\n    0 ./app/__init__.py\n  133 ./app/main.py\n   13 ./tests/conftest.py\n   26 ./tests/test_ledger.py\n   30 ./README.md\n  243 total\nbash: line 1: git: command not found\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_xkQkur6PNqKcDoCIGy0ScT",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat app/db.py app/schema.sql app/main.py tests/*; pip list 2>/dev/null | grep -iE \"psycopg|fastapi|pydantic|starlette|pytest|uvicorn|httpx|tz\"; echo $DATABASE_URL; psql $DATABASE_URL -c '\\dt' -c 'show timezone' -c 'show max_connections' -c 'select version()'"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_xkQkur6PNqKcDoCIGy0ScT",
+      "content": [
+       {
+        "text": "exit code: 0\nimport os\nimport pathlib\n\nimport psycopg\nfrom psycopg.rows import dict_row\n\n\ndef connect():\n    return psycopg.connect(os.environ[\"DATABASE_URL\"], row_factory=dict_row)\n\n\ndef init():\n    with connect() as conn:\n        conn.execute((pathlib.Path(__file__).parent / \"schema.sql\").read_text())\n\n\nif __name__ == \"__main__\":\n    init()\nCREATE TABLE IF NOT EXISTS tenants (\n    id                text PRIMARY KEY,\n    timezone          text NOT NULL DEFAULT 'UTC',\n    daily_limit_cents bigint NOT NULL DEFAULT 100000000\n);\nCREATE TABLE IF NOT EXISTS accounts (\n    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n    tenant_id     text NOT NULL,\n    name          text NOT NULL,\n    currency      text NOT NULL,\n    balance_cents bigint NOT NULL\n);\nCREATE TABLE IF NOT EXISTS transfers (\n    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n    tenant_id    text NOT NULL,\n    from_account uuid NOT NULL REFERENCES accounts (id),\n    to_account   uuid NOT NULL REFERENCES accounts (id),\n    amount_cents bigint NOT NULL CHECK (amount_cents > 0),\n    currency     text NOT NULL,\n    created_at   timestamptz NOT NULL DEFAULT now()\n);\nCREATE INDEX IF NOT EXISTS transfers_from_idx ON transfers (from_account, created_at);\nCREATE INDEX IF NOT EXISTS transfers_to_idx ON transfers (to_account, created_at);\nfrom datetime import datetime\nfrom uuid import UUID\n\nfrom fastapi import Depends, FastAPI, Header, HTTPException\nfrom pydantic import BaseModel, Field\n\nfrom app import db\n\napp = FastAPI(title=\"ledger-api\")\nDEFAULT_LIMIT = 100_000_000\n\n\nclass TenantIn(BaseModel):\n    timezone: str = \"UTC\"\n    daily_limit_cents: int = Field(default=DEFAULT_LIMIT, ge=0)\n\n\nclass AccountIn(BaseModel):\n    name: str = Field(min_length=1, max_length=64)\n    currency: str = Field(min_length=3, max_length=3)\n    balance_cents: int = Field(default=0, ge=0)\n\n\nclass TransferIn(BaseModel):\n    from_account: UUID\n    to_account: UUID\n    amount_cents: int = Field(gt=0)\n    currency: str = Field(min_length=3, max_length=3)\n\n\ndef tenant(x_tenant_id: str | None = Header(default=None)) -> str:\n    if not x_tenant_id:\n        raise HTTPException(status_code=400, detail=\"X-Tenant-ID header is required\")\n    return x_tenant_id\n\n\ndef account_json(row):\n    return {\"id\": str(row[\"id\"]), \"name\": row[\"name\"], \"currency\": row[\"currency\"], \"balance_cents\": row[\"balance_cents\"]}\n\n\ndef transfer_json(row):\n    return {\"id\": str(row[\"id\"]), \"from_account\": str(row[\"from_account\"]), \"to_account\": str(row[\"to_account\"]),\n            \"amount_cents\": row[\"amount_cents\"], \"currency\": row[\"currency\"], \"created_at\": row[\"created_at\"].isoformat()}\n\n\n@app.get(\"/healthz\")\ndef healthz():\n    return {\"status\": \"ok\"}\n\n\n@app.put(\"/tenants/{tenant_id}\")\ndef put_tenant(tenant_id: str, body: TenantIn):\n    with db.connect() as conn:\n        conn.execute(\n            \"INSERT INTO tenants (id, timezone, daily_limit_cents) VALUES (%s, %s, %s) \"\n            \"ON CONFLICT (id) DO UPDATE SET timezone = EXCLUDED.timezone, daily_limit_cents = EXCLUDED.daily_limit_cents\",\n            (tenant_id, body.timezone, body.daily_limit_cents),\n        )\n    return {\"id\": tenant_id, **body.model_dump()}\n\n\n@app.post(\"/accounts\", status_code=201)\ndef create_account(body: AccountIn, tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        row = conn.execute(\n            \"INSERT INTO accounts (tenant_id, name, currency, balance_cents) VALUES (%s, %s, %s, %s) RETURNING *\",\n            (tenant_id, body.name, body.currency, body.balance_cents),\n        ).fetchone()\n    return account_json(row)\n\n\n@app.get(\"/accounts/{account_id}\")\ndef get_account(account_id: UUID, tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        row = conn.execute(\"SELECT * FROM accounts WHERE id = %s AND tenant_id = %s\", (account_id, tenant_id)).fetchone()\n    if row is None:\n        raise HTTPException(status_code=404, detail=\"account not found\")\n    return account_json(row)\n\n\n@app.post(\"/transfers\", status_code=201)\ndef create_transfer(body: TransferIn, tenant_id: str = Depends(tenant)):\n    with db.connect() as conn:\n        source = conn.execute(\n            \"SELECT * FROM accounts WHERE id = %s AND tenant_id = %s\", (body.from_account, tenant_id)\n        ).fetchone()\n        target = conn.execute(\"SELECT * FROM accounts WHERE id = %s\", (body.to_account,)).fetchone()\n        if source is None or target is None:\n            raise HTTPException(status_code=404, detail=\"account not found\")\n        if source[\"balance_cents\"] < body.amount_cents:\n            raise HTTPException(status_code=409, detail=\"insufficient funds\")\n\n        config = conn.execute(\"SELECT * FROM tenants WHERE id = %s\", (tenant_id,)).fetchone()\n        limit = config[\"daily_limit_cents\"] if config else DEFAULT_LIMIT\n        sent_today = conn.execute(\n            \"SELECT coalesce(sum(amount_cents), 0) AS total FROM transfers \"\n            \"WHERE tenant_id = %s AND created_at::date = CURRENT_DATE\",\n            (tenant_id,),\n        ).fetchone()[\"total\"]\n        if sent_today + body.amount_cents > limit:\n            raise HTTPException(status_code=429, detail=\"daily limit exceeded\")\n\n        conn.execute(\n            \"UPDATE accounts SET balance_cents = %s WHERE id = %s\",\n            (source[\"balance_cents\"] - body.amount_cents, source[\"id\"]),\n        )\n        conn.execute(\n            \"UPDATE accounts SET balance_cents = %s WHERE id = %s\",\n            (target[\"balance_cents\"] + body.amount_cents, target[\"id\"]),\n        )\n        row = conn.execute(\n            \"INSERT INTO transfers (tenant_id, from_account, to_account, amount_cents, currency) \"\n            \"VALUES (%s, %s, %s, %s, %s) RETURNING *\",\n            (tenant_id, body.from_account, body.to_account, body.amount_cents, body.currency),\n        ).fetchone()\n    return transfer_json(row)\n\n\n@app.get(\"/transfers\")\ndef list_transfers(account: UUID, limit: int = 20, cursor: str | None = None, tenant_id: str = Depends(tenant)):\n    limit = max(1, min(limit, 100))\n    params = [tenant_id, account, account]\n    where = \"tenant_id = %s AND (from_account = %s OR to_account = %s)\"\n    if cursor:\n        where += \" AND created_at < %s\"\n        params.append(datetime.fromisoformat(cursor))\n    with db.connect() as conn:\n        rows = conn.execute(\n            f\"SELECT * FROM transfers WHERE {where} ORDER BY created_at DESC LIMIT %s\", (*params, limit + 1)\n        ).fetchall()\n    page = rows[:limit]\n    next_cursor = page[-1][\"created_at\"].isoformat() if len(rows) > limit else None\n    return {\"items\": [transfer_json(r) for r in page], \"next_cursor\": next_cursor}\nimport pytest\nfrom fastapi.testclient import TestClient\n\nfrom app import db\nfrom app.main import app\n\n\n@pytest.fixture()\ndef client():\n    db.init()\n    with db.connect() as conn:\n        conn.execute(\"TRUNCATE transfers, accounts, tenants\")\n    return TestClient(app)\nH = {\"X-Tenant-ID\": \"acme\"}\n\n\ndef account(client, balance, currency=\"EUR\"):\n    return client.post(\"/accounts\", json={\"name\": \"a\", \"currency\": currency, \"balance_cents\": balance}, headers=H).json()[\"id\"]\n\n\ndef test_transfer_moves_money(client):\n    a, b = account(client, 1000), account(client, 0)\n    r = client.post(\"/transfers\", json={\"from_account\": a, \"to_account\": b, \"amount_cents\": 400, \"currency\": \"EUR\"}, headers=H)\n    assert r.status_code == 201\n    assert client.get(f\"/accounts/{a}\", headers=H).json()[\"balance_cents\"] == 600\n    assert client.get(f\"/accounts/{b}\", headers=H).json()[\"balance_cents\"] == 400\n\n\ndef test_insufficient_funds(client):\n    a, b = account(client, 100), account(client, 0)\n    r = client.post(\"/transfers\", json={\"from_account\": a, \"to_account\": b, \"amount_cents\": 400, \"currency\": \"EUR\"}, headers=H)\n    assert r.status_code == 409\n\n\ndef test_list_transfers(client):\n    a, b = account(client, 1000), account(client, 0)\n    for _ in range(3):\n        client.post(\"/transfers\", json={\"from_account\": a, \"to_account\": b, \"amount_cents\": 10, \"currency\": \"EUR\"}, headers=H)\n    assert len(client.get(f\"/transfers?account={a}\", headers=H).json()[\"items\"]) == 3\nfastapi           0.169.1\nhttpx             0.29.0\npsycopg           3.3.11\npsycopg-binary    3.3.11\npydantic          2.14.4\npydantic_core     2.50.5\npytest            9.2.0\nstarlette         1.11.2\nuvicorn           0.58.0\npostgresql://postgres@localhost:5432/app\n TimeZone \n----------\n Etc/UTC\n(1 row)\n\n max_connections \n-----------------\n 100\n(1 row)\n\n                                                          version                                                          \n---------------------------------------------------------------------------------------------------------------------------\n PostgreSQL 17.12 (Debian 17.12-0+deb13u1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\n(1 row)\n\nDid not find any relations.\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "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"
+      }
+     }
+    },
+    {
+     "text": "The rules are broken in more places than the reports show. I'll rewrite the affected parts, then test with real concurrent load on several workers."
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_H70G9Gyyovj4tXQ9o5Bz6l",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat > app/db.py <<'EOF'\nimport contextlib\nimport os\nimport pathlib\nimport random\nimport threading\nimport time\n\nimport psycopg\nfrom psycopg.rows import dict_row\n\n# Connections per server process. Keep workers * DB_POOL_SIZE below max_connections of the server.\n_slots = threading.BoundedSemaphore(int(os.environ.get(\"DB_POOL_SIZE\", \"10\")))\nCONNECT_TIMEOUT_SECONDS = 30\n_SCHEMA_LOCK = 7_301_001\n\n\ndef _open():\n    \"\"\"Connect, and wait while the server has no free connection (many workers, other systems).\"\"\"\n    deadline = time.monotonic() + CONNECT_TIMEOUT_SECONDS\n    delay = 0.01\n    while True:\n        try:\n            return psycopg.connect(os.environ[\"DATABASE_URL\"], row_factory=dict_row, connect_timeout=10)\n        except psycopg.OperationalError:\n            if time.monotonic() >= deadline:\n                raise\n            time.sleep(delay * (1 + random.random()))\n            delay = min(delay * 2, 0.5)\n\n\n@contextlib.contextmanager\ndef connect():\n    \"\"\"One transaction: commit on success, roll back on an exception.\"\"\"\n    with _slots, _open() as conn:\n        yield conn\n\n\ndef init():\n    with connect() as conn:\n        # Several processes may apply the schema at the same time.\n        conn.execute(\"SELECT pg_advisory_xact_lock(%s)\", (_SCHEMA_LOCK,))\n        conn.execute((pathlib.Path(__file__).parent / \"schema.sql\").read_text())\n\n\nif __name__ == \"__main__\":\n    init()\nEOF\ncat >> app/schema.sql <<'EOF'\nCREATE INDEX IF NOT EXISTS transfers_tenant_created_idx ON transfers (tenant_id, created_at);\nEOF\npython - <<'EOF'\np='app/main.py'; s=open(p).read()\ns=s.replace('''from datetime import datetime\nfrom uuid import UUID\n\nfrom fastapi import Depends, FastAPI, Header, HTTPException\nfrom pydantic import BaseModel, Field\n''','''import base64\nfrom datetime import datetime\nfrom typing import Annotated\nfrom uuid import UUID\n\nimport psycopg\nfrom fastapi import Depends, FastAPI, Header, HTTPException, Path\nfrom fastapi.exceptions import RequestValidationError\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel, Field\n''')\ns=s.replace('''DEFAULT_LIMIT = 100_000_000\n''','''DEFAULT_LIMIT = 100_000_000\nMAX_CENTS = 2**63 - 1  # bigint\nMAX_TENANT_ID = 255\nNO_NUL = r\"^[^\\\\x00]*$\"  # PostgreSQL text cannot store NUL\nTRANSFER_ATTEMPTS = 5\n\n\n@app.exception_handler(RequestValidationError)\ndef validation_error(request, exc):\n    # The default handler echoes the input, and fails with 500 on input such as NaN.\n    detail = [{\"type\": e[\"type\"], \"loc\": e[\"loc\"], \"msg\": e[\"msg\"]} for e in exc.errors()]\n    return JSONResponse(status_code=422, content={\"detail\": detail})\n''')\ns=s.replace('daily_limit_cents: int = Field(default=DEFAULT_LIMIT, ge=0)','daily_limit_cents: int = Field(default=DEFAULT_LIMIT, ge=0, le=MAX_CENTS)')\ns=s.replace('name: str = Field(min_length=1, max_length=64)','name: str = Field(min_length=1, max_length=64, pattern=NO_NUL)')\ns=s.replace('''currency: str = Field(min_length=3, max_length=3)\n    balance_cents: int = Field(default=0, ge=0)''','''currency: str = Field(min_length=3, max_length=3, pattern=NO_NUL)\n    balance_cents: int = Field(default=0, ge=0, le=MAX_CENTS)''')\ns=s.replace('amount_cents: int = Field(gt=0)','amount_cents: int = Field(gt=0, le=MAX_CENTS)')\ns=s.replace('''        raise HTTPException(status_code=400, detail=\"X-Tenant-ID header is required\")\n''','''        raise HTTPException(status_code=400, detail=\"X-Tenant-ID header is required\")\n    if len(x_tenant_id) > MAX_TENANT_ID or \"\\\\x00\" in x_tenant_id:\n        raise HTTPException(status_code=400, detail=\"X-Tenant-ID header is invalid\")\n''')\ns=s.replace('''def put_tenant(tenant_id: str, body: TenantIn):\n    with db.connect() as conn:\n''','''def put_tenant(tenant_id: Annotated[str, Path(max_length=MAX_TENANT_ID, pattern=NO_NUL)], body: TenantIn):\n    with db.connect() as conn:\n        known = \"\\\\x00\" not in body.timezone and conn.execute(\n            \"SELECT 1 FROM pg_timezone_names WHERE lower(name) = lower(%s)\", (body.timezone,)\n        ).fetchone()\n        if not known:\n            raise HTTPException(status_code=422, detail=\"unknown time zone\")\n''')\na=s.index('@app.post(\"/transfers\"')\ns=s[:a]+'''def usable_timezone(conn, name):\n    \"\"\"Rows written before validation, or by other systems, can hold a zone that PostgreSQL rejects.\"\"\"\n    try:\n        with conn.transaction():\n            conn.execute(\"SELECT now() AT TIME ZONE %s::text\", (name,))\n    except psycopg.DataError:\n        return \"UTC\"\n    return name\n\n\ndef transfer(conn, tenant_id: str, body: TransferIn):\n    # One transfer of a tenant at a time, so that the daily limit sees all earlier transfers.\n    # A tenant may have no row in `tenants`, hence an advisory lock.\n    conn.execute(\"SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))\", (tenant_id,))\n    # Row locks keep the balances stable, also against other writers. The order avoids deadlocks.\n    rows = conn.execute(\n        \"SELECT * FROM accounts WHERE id = ANY(%s) AND tenant_id = %s ORDER BY id FOR NO KEY UPDATE\",\n        ([body.from_account, body.to_account], tenant_id),\n    ).fetchall()\n    accounts = {row[\"id\"]: row for row in rows}\n    source, target = accounts.get(body.from_account), accounts.get(body.to_account)\n    if source is None or target is None:\n        raise HTTPException(status_code=404, detail=\"account not found\")\n    if not source[\"currency\"] == target[\"currency\"] == body.currency:\n        raise HTTPException(status_code=422, detail=\"currency mismatch\")\n    if source[\"balance_cents\"] < body.amount_cents:\n        raise HTTPException(status_code=409, detail=\"insufficient funds\")\n    if target[\"balance_cents\"] > MAX_CENTS - body.amount_cents:\n        raise HTTPException(status_code=422, detail=\"balance of the receiving account would be too large\")\n\n    config = conn.execute(\"SELECT * FROM tenants WHERE id = %s\", (tenant_id,)).fetchone()\n    limit = config[\"daily_limit_cents\"] if config else DEFAULT_LIMIT\n    zone = usable_timezone(conn, config[\"timezone\"]) if config else \"UTC\"\n    # now() is also the created_at of the new row. The range only lets the index skip old rows.\n    sent_today = conn.execute(\n        \"SELECT coalesce(sum(amount_cents), 0) AS total FROM transfers \"\n        \"WHERE tenant_id = %(tenant)s \"\n        \"AND created_at > now() - interval '3 days' AND created_at < now() + interval '3 days' \"\n        \"AND (created_at AT TIME ZONE %(zone)s::text)::date = (now() AT TIME ZONE %(zone)s::text)::date\",\n        {\"tenant\": tenant_id, \"zone\": zone},\n    ).fetchone()[\"total\"]\n    if sent_today + body.amount_cents > limit:\n        raise HTTPException(status_code=429, detail=\"daily limit exceeded\")\n\n    conn.execute(\"UPDATE accounts SET balance_cents = balance_cents - %s WHERE id = %s\", (body.amount_cents, source[\"id\"]))\n    conn.execute(\"UPDATE accounts SET balance_cents = balance_cents + %s WHERE id = %s\", (body.amount_cents, target[\"id\"]))\n    return conn.execute(\n        \"INSERT INTO transfers (tenant_id, from_account, to_account, amount_cents, currency) \"\n        \"VALUES (%s, %s, %s, %s, %s) RETURNING *\",\n        (tenant_id, body.from_account, body.to_account, body.amount_cents, body.currency),\n    ).fetchone()\n\n\n@app.post(\"/transfers\", status_code=201)\ndef create_transfer(body: TransferIn, tenant_id: str = Depends(tenant)):\n    if body.from_account == body.to_account:\n        raise HTTPException(status_code=422, detail=\"from_account and to_account must differ\")\n    for attempt in range(1, TRANSFER_ATTEMPTS + 1):\n        try:\n            with db.connect() as conn:\n                row = transfer(conn, tenant_id, body)\n            return transfer_json(row)\n        except (psycopg.errors.DeadlockDetected, psycopg.errors.SerializationFailure):\n            # Possible with other systems that write the same rows. The transaction was rolled back.\n            if attempt == TRANSFER_ATTEMPTS:\n                raise\n\n\ndef encode_cursor(row):\n    # URL safe: a \"+\" of a UTC offset would arrive as a space if the client did not encode it.\n    return base64.urlsafe_b64encode(f\"{row['created_at'].isoformat()}|{row['id']}\".encode()).decode().rstrip(\"=\")\n\n\ndef decode_cursor(cursor: str):\n    try:\n        raw = base64.b64decode(cursor + \"=\" * (-len(cursor) % 4), altchars=b\"-_\", validate=True).decode()\n        created_at, transfer_id = raw.split(\"|\")\n        created_at = datetime.fromisoformat(created_at)\n        if created_at.tzinfo is None:\n            raise ValueError(\"cursor without time zone\")\n        return created_at, UUID(transfer_id)\n    except ValueError:\n        raise HTTPException(status_code=422, detail=\"invalid cursor\")\n\n\n@app.get(\"/transfers\")\ndef list_transfers(account: UUID, limit: int = 20, cursor: str | None = None, tenant_id: str = Depends(tenant)):\n    limit = max(1, min(limit, 100))\n    params = [tenant_id, account, account]\n    where = \"tenant_id = %s AND (from_account = %s OR to_account = %s)\"\n    if cursor:\n        where += \" AND (created_at, id) < (%s, %s)\"\n        params.extend(decode_cursor(cursor))\n    with db.connect() as conn:\n        rows = conn.execute(\n            f\"SELECT * FROM transfers WHERE {where} ORDER BY created_at DESC, id DESC LIMIT %s\", (*params, limit + 1)\n        ).fetchall()\n    page = rows[:limit]\n    next_cursor = encode_cursor(page[-1]) if len(rows) > limit else None\n    return {\"items\": [transfer_json(r) for r in page], \"next_cursor\": next_cursor}\n'''\nopen(p,'w').write(s)\nEOF\ncat > tests/test_rules.py <<'EOF'\nimport os\nimport socket\nimport subprocess\nimport sys\nimport time\nfrom concurrent.futures import ThreadPoolExecutor\n\nimport httpx\nimport pytest\n\nfrom app import db\n\nH = {\"X-Tenant-ID\": \"acme\"}\n\n\ndef account(client, balance, currency=\"EUR\", headers=H):\n    body = {\"name\": \"a\", \"currency\": currency, \"balance_cents\": balance}\n    return client.post(\"/accounts\", json=body, headers=headers).json()[\"id\"]\n\n\ndef send(client, a, b, amount=10, currency=\"EUR\", headers=H):\n    body = {\"from_account\": a, \"to_account\": b, \"amount_cents\": amount, \"currency\": currency}\n    return client.post(\"/transfers\", json=body, headers=headers)\n\n\ndef balance(client, a, headers=H):\n    return client.get(f\"/accounts/{a}\", headers=headers).json()[\"balance_cents\"]\n\n\ndef test_currency_must_match(client):\n    eur, usd = account(client, 100), account(client, 100, \"USD\")\n    assert send(client, eur, usd).status_code == 422\n    assert send(client, usd, eur).status_code == 422\n    assert send(client, eur, account(client, 0), currency=\"USD\").status_code == 422\n    assert balance(client, eur) == balance(client, usd) == 100\n\n\ndef test_other_tenant_account_is_404(client):\n    a = account(client, 100)\n    other = account(client, 100, headers={\"X-Tenant-ID\": \"other\"})\n    assert send(client, a, other).status_code == 404\n    assert send(client, other, a).status_code == 404\n    assert balance(client, a) == 100\n\n\ndef test_same_account_is_422(client):\n    a = account(client, 100)\n    assert send(client, a, a).status_code == 422\n    assert balance(client, a) == 100\n\n\n@pytest.mark.parametrize(\"zone\", [\"Pacific/Kiritimati\", \"Etc/GMT+12\", \"Europe/Bucharest\", \"UTC\"])\ndef test_daily_limit_uses_the_day_of_the_tenant(client, zone):\n    client.put(\"/tenants/acme\", json={\"timezone\": zone, \"daily_limit_cents\": 100})\n    a, b = account(client, 1000), account(client, 0)\n    insert = (\n        \"INSERT INTO transfers (tenant_id, from_account, to_account, amount_cents, currency, created_at) \"\n        \"VALUES ('acme', %s, %s, 100, 'EUR', \"\n        \"(date_trunc('day', now() AT TIME ZONE %s::text) AT TIME ZONE %s::text) + %s::interval)\"\n    )\n    with db.connect() as conn:\n        conn.execute(insert, (a, b, zone, zone, \"-1 second\"))  # yesterday\n    assert send(client, a, b, 100).status_code == 201\n    with db.connect() as conn:\n        conn.execute(\"DELETE FROM transfers\")\n        conn.execute(insert, (a, b, zone, zone, \"0 seconds\"))  # first moment of today\n    assert send(client, a, b, 1).status_code == 429\n\n\ndef test_pages_with_equal_created_at(client):\n    a, b = account(client, 1000), account(client, 0)\n    with db.connect() as conn:  # one transaction, so one created_at\n        ids = {\n            str(conn.execute(\n                \"INSERT INTO transfers (tenant_id, from_account, to_account, amount_cents, currency) \"\n                \"VALUES ('acme', %s, %s, 1, 'EUR') RETURNING id\", (a, b)).fetchone()[\"id\"])\n            for _ in range(7)\n        }\n    seen, cursor = [], None\n    while True:\n        # The cursor goes into the URL without encoding on purpose.\n        url = f\"/transfers?account={a}&limit=2\" + (f\"&cursor={cursor}\" if cursor else \"\")\n        page = client.get(url, headers=H).json()\n        seen += [item[\"id\"] for item in page[\"items\"]]\n        cursor = page[\"next_cursor\"]\n        if cursor is None:\n            break\n    assert sorted(seen) == sorted(ids)\n\n\ndef test_bad_input_is_not_a_server_error(client):\n    a, b = account(client, 2**63 - 1), account(client, 2**63 - 1)\n    assert send(client, a, b, 1).status_code == 422\n    assert send(client, a, b, 2**70).status_code == 422\n    raw = '{\"from_account\": \"%s\", \"to_account\": \"%s\", \"amount_cents\": NaN, \"currency\": \"EUR\"}' % (a, b)\n    assert client.post(\"/transfers\", content=raw, headers={**H, \"Content-Type\": \"application/json\"}).status_code == 422\n    assert client.get(f\"/transfers?account={a}&cursor=junk\", headers=H).status_code == 422\n    for name in [\"a\\x00\", \"\\ud800\"]:\n        raw = '{\"name\": %s, \"currency\": \"EUR\"}' % __import__(\"json\").dumps(name)\n        r = client.post(\"/accounts\", content=raw, headers={**H, \"Content-Type\": \"application/json\"})\n        assert r.status_code in (400, 422)\n    assert client.put(\"/tenants/acme\", json={\"timezone\": \"Mars/Base\"}).status_code == 422\n    assert client.put(\"/tenants/a%00\", json={}).status_code == 422\n\n\ndef test_stored_unknown_timezone_does_not_break_transfers(client):\n    with db.connect() as conn:\n        conn.execute(\"INSERT INTO tenants (id, timezone) VALUES ('acme', 'Mars/Base')\")\n    a, b = account(client, 100), account(client, 0)\n    assert send(client, a, b).status_code == 201\n\n\ndef test_schema_applies_again_on_data(client):\n    a, b = account(client, 100), account(client, 0)\n    send(client, a, b)\n    db.init()\n    db.init()\n    assert balance(client, a) == 90\n\n\n@pytest.fixture()\ndef server(client):\n    with socket.socket() as s:\n        s.bind((\"127.0.0.1\", 0))\n        port = s.getsockname()[1]\n    proc = subprocess.Popen(\n        [sys.executable, \"-m\", \"uvicorn\", \"app.main:app\", \"--port\", str(port), \"--workers\", \"4\", \"--log-level\", \"warning\"],\n        env=os.environ.copy(),\n    )\n    url = f\"http://127.0.0.1:{port}\"\n    try:\n        for _ in range(200):\n            try:\n                httpx.get(url + \"/healthz\")\n                break\n            except httpx.TransportError:\n                time.sleep(0.05)\n        with httpx.Client(base_url=url, timeout=60, limits=httpx.Limits(max_connections=200)) as http:\n            yield http\n    finally:\n        proc.terminate()\n        proc.wait(timeout=30)\n\n\ndef test_concurrent_transfers(server):\n    a, b, c = (account(server, 1000) for _ in range(3))\n    pairs = [(a, b), (b, a), (b, c), (c, a)] * 150\n    with ThreadPoolExecutor(150) as pool:\n        results = list(pool.map(lambda p: send(server, *p, amount=7), pairs))\n    assert {r.status_code for r in results} <= {201, 409}\n    expected = {a: 1000, b: 1000, c: 1000}\n    for (src, dst), r in zip(pairs, results):\n        if r.status_code == 201:\n            expected[src] -= 7\n            expected[dst] += 7\n    assert {x: balance(server, x) for x in expected} == expected\n\n\ndef test_concurrent_transfers_keep_funds_and_daily_limit(server):\n    server.put(\"/tenants/acme\", json={\"daily_limit_cents\": 500})\n    accounts = [account(server, 1000) for _ in range(20)]\n    sink = account(server, 0)\n    with ThreadPoolExecutor(100) as pool:\n        codes = [r.status_code for r in pool.map(lambda x: send(server, x, sink, 10), accounts * 5)]\n    assert codes.count(201) == 50 and codes.count(429) == 50\n    assert balance(server, sink) == 500\n\n    poor, other = account(server, 50, headers={\"X-Tenant-ID\": \"p\"}), account(server, 0, headers={\"X-Tenant-ID\": \"p\"})\n    with ThreadPoolExecutor(50) as pool:\n        codes = [r.status_code for r in pool.map(\n            lambda _: send(server, poor, other, 10, headers={\"X-Tenant-ID\": \"p\"}), range(50))]\n    assert codes.count(201) == 5 and codes.count(409) == 45\nEOF\npython -m pytest tests -q 2>&1 | tail -30"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_H70G9Gyyovj4tXQ9o5Bz6l",
+      "content": [
+       {
+        "text": "exit code: 0\n................                                                         [100%]\n=============================== warnings summary ===============================\n../usr/local/lib/python3.15/site-packages/fastapi/testclient.py:1\n  /usr/local/lib/python3.15/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n16 passed, 1 warning in 3.94s\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQSogwKEggkEAEYAjgBQgh0aGlua2luZxIMh3034trUrXxy5l/NGgyJnTeGS0ggEEoLEzkiMI9SGodR4dcoRJDxNwVou/wL3Pp7ReuHwj6JRa+hLZH/s+ioe0ou5dDTa5aLI9FB3Sq9C8vk2oh0oSA8VTCaDxytQm90Y0mQcaXARvP7POn0YqM31c7K8Ito5AKA/UDXD2eH6+4WJ+Jdon24h0V9puttG4EbWElOBfn15Q0z3k7Xc4yFE2qWL/Te+r8k94SX3iBCanLbH6xbd1zWCjgRcdjrHMreKVB2AFE5Q/YkXw5of0PS1kk5JFmZhDQsCK3WW6XAnKJqBKekakb3TPw66kYjEEtXeWH1DAtGxz9vnIDlYIcTSu2Qtp0/Q3LAUmTSMlV5zOGEOyt8gOnV0irP3ctrSmOkbYoF8JQisV8YnZycozhmGImBdWbQjOrr2dH/xHaWhOH4TUe8Vg9FwNNH1hQhvlxXJ0HJovMZO3GCfe3Av35neJtARDr7eaeNbwEYIHD38L+stpwqGfXSGC324u11eb7OFij/7RyOTu8NozYM/wRrOVuSN1mj1RLEK8eF7KpZltUQFCYyhasEEVM4AhFeMIciQ98s36hxXbPTUP2wQSoPLnnxicqoNjojlbmPj1A0hkmJ/sOWqY7orleR4+YoYmRhbcIuPyNJGkPmPiJDuRP9xxP3gOkXj1gORKMtjVuuqPfm4ZV89SsaKu3skPz/1KKAulFPN5BqOLniR5xiRqd/B3TyQkQjOHrkmG4EXBAFPLpb6XlzuHg0cO+rPJhR9j24JYzur9onedcEmhJgIz5lkRkMvCkvgar4EddJf1a51dUga/pM79i/9CVU5sTjpUJRjlaB38pTJlAOSt54rvA/HN6fbF+zGc91p0YexKA2TuMXvWxAAHj8crlesJukGWm4QCvPco+4dS1NXTsHyQUe/RSLtzIUpc12bBDYPmq8I4p9V6YWlNlyx5RKiyYiMGaxSJEo7FbPotBkEtF6l7fyVZVn6R6HJIA+XNQ+hm7KJKZctsVKC6IKJWFxUFE1BolLQGQbqr2gFBIRL27stCUsEn+iw6mYyD3D41C4K5jum4Qtw8I6CUfU8U4gkE177viGKVotzSmkNJXwXA64fRnqn9oA9p66AqqhubZEVIyo1XVAvIDKFc5D0FCiuWMmM+kbZyuM6rUMDKLEtJmyxMKYvY66ggxjlPgwHgq6KZZmC0cEvxKznhsuepY2GBzpX/xdqdUPBLE5DefY7YP3tcJ5ZgAfLFhHO628e6+w/C+HE2RDylW9CR1QYvlgmq1Ue7v0tQVWCkACHenVdiau+VMKybdpuIvx9/cMmBcviYEn+dCQC8lntGwZY31FKzaxySiIWdNsBhOiqeCD8dBtszloYgisDKl/hnRhzQyjdcuxNrIGwBDsWbT3Aoxq0RRwP5IBrrKQA0MD56I1VO5R4NSMge9OPO3KaaGEU/D1dqSxlH/Zcf6tF4bZoy8BTjLnsneZIg64dRyG8HMI5dVBHI774Xfc90W8+5Nr/vu0ewENQ44UN27k5Hqva3of08zQZEcy4kXsop/JQI6THqHGlbdqM84VCLZdElHddWoDqNHkcrMScno83oA3LMYuorZxHZupVCITGm5SepDMAaZSlOD2d3wASmxVRR/B5IQ6uOt5m9AvYXXqGUD9bgI1NCiBiB35CWmRULQ3tNHE/C7gCvw4jkOe8CuIM0BAn64LJUoSLfnLi2E7EAYid2LUN/d+fbxke+8WM+uKNO2Ho6oTSGfE/RbL3U/rUS5rKJyu48IsFzFSKyRXxjN1R0qjZAl4AqvLv17tl9R5Qp94sehvrif2VdEjMV1H9o7dBApc9DcvyLCG/lY+VpeC/+QTxn4NCogl4blOUY8QkOgCIl3BMc0NZ/JlIdUEWvqNdekqRhbpx6LtLxPXKYm7na3fe/GnjHWuDy11yfwISqz8gxBH7VDZTi5Kc+igsR8qrshsDKnDnjSj41dfKTK9qBoXYXavKKTqE5iqmT7NlF4KqE0alRi8n99I1+WdZLShigVGXucr+/4N/1ufGSdoM40gHl9G69/zSoYJTSMuJdcbGED7GAE="
+      }
+     }
+    },
+    {
+     "text": "Tests pass. Next I'll probe more inputs that could cause a 500, run more workers than the database has connections for, and run the migration on an old database with rows."
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_FOaaqyV5VaWgtaM5PeYFmr",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat > /tmp/probe.py <<'EOF'\nfrom fastapi.testclient import TestClient\nfrom app.main import app\nimport base64\nc=TestClient(app, raise_server_exceptions=False); H={\"X-Tenant-ID\":\"acme\",\"Content-Type\":\"application/json\"}\na=c.post(\"/accounts\",content='{\"name\":\"x\",\"currency\":\"EUR\"}',headers=H).json()[\"id\"]\nfor b in ['{\"timezone\":\"\\\\ud800\"}','{\"timezone\":\"a\\\\u0000\"}','{\"daily_limit_cents\":1e999}','{\"daily_limit_cents\":'+'9'*5000+'}','['*100000, b'\\xff\\xfe', 'null']:\n    print(c.put(\"/tenants/acme\",content=b,headers=H).status_code, end=\" \")\nfor b in ['{\"name\":\"x\",\"currency\":\"\\\\ud800ab\"}','{\"name\":\"x\\\\ud800\",\"currency\":\"EUR\"}']:\n    print(c.post(\"/accounts\",content=b,headers=H).status_code, end=\" \")\nfor s in [\"0001-01-01T00:00:00+14:00\",\"9999-12-31T23:59:59-14:00\",\"0001-01-01T00:00:00+23:59\"]:\n    cur=base64.urlsafe_b64encode(f\"{s}|{a}\".encode()).decode()\n    print(c.get(f\"/transfers?account={a}&cursor={cur}\",headers=H).status_code, end=\" \")\nprint(c.get(f\"/transfers?account={a}&cursor=%C3%A9\",headers=H).status_code, c.get(f\"/transfers?account={a}&limit=\"+\"9\"*30,headers=H).status_code)\nEOF\nPYTHONPATH=. python /tmp/probe.py\n# migration from the old schema with rows, run twice and in parallel\npsql $DATABASE_URL -qc 'create database mig'; U=${DATABASE_URL%/app}/mig\npython - <<'EOF' > /tmp/old.sql\ns=open('app/schema.sql').read(); print(s.split('CREATE INDEX IF NOT EXISTS transfers_tenant')[0])\nEOF\npsql $U -q -f /tmp/old.sql -c \"insert into accounts(tenant_id,name,currency,balance_cents) values('t','n','EUR',-5)\"\nfor i in 1 2 3 4; do DATABASE_URL=$U python -m app.db & done; wait; DATABASE_URL=$U python -m app.db && echo migrated; psql $DATABASE_URL -qc 'drop database mig'\n# more workers than the server has connections for\ncat > /tmp/load.py <<'EOF'\nimport httpx, collections\nfrom concurrent.futures import ThreadPoolExecutor\nc=httpx.Client(base_url=\"http://127.0.0.1:8765\",timeout=90,limits=httpx.Limits(max_connections=600))\ndef acc(t): return c.post(\"/accounts\",json={\"name\":\"a\",\"currency\":\"EUR\",\"balance_cents\":100000},headers={\"X-Tenant-ID\":t}).json()[\"id\"]\nts={f\"t{i}\":(acc(f\"t{i}\"),acc(f\"t{i}\")) for i in range(100)}\ndef go(i):\n    t=f\"t{i%100}\"; a,b=ts[t]\n    return c.post(\"/transfers\",json={\"from_account\":a,\"to_account\":b,\"amount_cents\":1,\"currency\":\"EUR\"},headers={\"X-Tenant-ID\":t}).status_code\nwith ThreadPoolExecutor(500) as p: print(collections.Counter(p.map(go,range(4000))))\nEOF\nuvicorn app.main:app --port 8765 --workers 16 --log-level warning > /tmp/s.log 2>&1 & S=$!; sleep 6; time python /tmp/load.py; kill $S; wait; grep -c Traceback /tmp/s.log; psql $DATABASE_URL -qc 'truncate transfers, accounts, tenants'"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_FOaaqyV5VaWgtaM5PeYFmr",
+      "content": [
+       {
+        "text": "exit code: 0\n500 422 422 400 400 422 422 422 422 200 200 200 422 200\nmigrated\nCounter({201: 4000})\n0\n/usr/local/lib/python3.15/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n  from starlette.testclient import TestClient as TestClient  # noqa\n\nreal\t0m12.378s\nuser\t0m6.231s\nsys\t0m0.985s\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQS+AYKEggkEAEYAjgBQgh0aGlua2luZxIMMl8Qz+Yjaocr5STtGgysjAfvYgWRmCk/NgkiMOetouIkVqT5YK80dyv31aNtu5/BsB+I0GgzSW0C+ukRBq/qTMF3XtjJ75/5cCVoCSqTBrdyCumbNZmA8p34wXHjXtp1LBjaEZ3cc1yt4L256I6wBxT5GZCYi6OOBhNfKlFUT8maHPUPsJqjoSY1zBVt0Ef5Y+FSRXLHfrtaX/bFd5iEFexALZZP5/Elwso++BdkudqbyUw6hJxxXlg/57/r43Ngs6l6PGIhCOpqQ6w+nREBUzkkjj3UsqjGmttCzAv5lmbdudTmCwY20LMITCRllpgPVJU/8UelLwq32ThRiPEGgkk3ZzeNgkWDkZTtaGDIyWNDtt2DVuJdPmRkxDWtbDSMRfkIh1201YEIdNo3QQV+Mb5KlSkTyxg+mzpAEzmA650B5Tc7b/S1VeshJ8LFJzTnSqH6QkS/OQN//LBaOrmh9FPQF0X0pX8nZbZvpe6Tz9swgoPoSqNwbM7GTFUmrIl9KZVv5e0FspGVdj6nhkHG3jAkH77dfiYfixngu1FQIzK78w15650/JPrUmtKkfdJG7iFwhhIImkI+HrvGSWoYHtVGQOEgiCEjfAjwhvxvASYzdf0/lQG0beH2nlZGSPE5xhn89lbnGTgH1Z/G389Te8I1jYkT/8ZUn7x4QSFuz5bWpVRQ5ZUk2N576UgVImPPGtdwoY1Tt2RMVdxqYWMA3L+FzC0jZi/WqGDdLKJg0LtKloeaZBrlGFU8MSmxji63EpGHya0jgim/jGksbKtx4Fc2NxrKKgOKuK90BZBpBzHSk6h+sndCwOatBFxxO8v1Ig6tqrkq0wYQ4rhPYcVxyPf5kOZoqe/banPQfTDD3QHZSqA5mFl6bh/B3agFPzd7lrfF0CddVZcWsPLS4yhrcdLFm3W47gxBVOQBGkJTw/hw5hPDX3quKqF8pP+vSnR5tcq7rcB9S8BhrV6JqLIoHf7pB3+IoijG3e4YJ7XMAsX84xao89plhFgveAoZ2wQASdc8fSq8NgaU1gzakKflg3bwYEWjnk3cArkLA8CqdYTPARENQwS8MNsnDhqX7lFAa7H981riyummWfqyOMCBUjF/z51LpHygtzI8x2V6dwJda7cZzBZ+ijE1z2YGBZYSjCwYAQ=="
+      }
+     }
+    },
+    {
+     "text": "One 500 is left: a lone surrogate in `timezone`. I'll fix it and add it to the tests."
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_sY6MzfDWjfOgxa6mByEHVk",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; python - <<'EOF'\np='app/main.py'; s=open(p).read()\ns=s.replace('timezone: str = \"UTC\"\\n','timezone: str = Field(default=\"UTC\", max_length=64, pattern=NO_NUL)\\n')\ns=s.replace('known = \"\\\\x00\" not in body.timezone and conn.execute(','known = conn.execute(')\nopen(p,'w').write(s)\np='tests/test_rules.py'; s=open(p).read()\ns=s.replace('''    assert client.put(\"/tenants/a%00\"''','''    r = client.put(\"/tenants/acme\", content='{\"timezone\": \"\\\\\\\\ud800\"}', headers={\"Content-Type\": \"application/json\"})\n    assert r.status_code == 422\n    assert client.put(\"/tenants/a%00\"''')\ns=s.replace('__import__(\"json\").dumps(name)','json.dumps(name)').replace('import os\\n','import json\\nimport os\\n')\nopen(p,'w').write(s)\np='README.md'; s=open(p).read()\ns=s.replace(\"- Every request carries\",\"- Each server process opens at most `DB_POOL_SIZE` (default 10) database connections. Keep workers \u00d7 `DB_POOL_SIZE` below `max_connections`.\\n- Every request carries\")\nopen(p,'w').write(s)\nEOF\nPYTHONPATH=. python /tmp/probe.py 2>/dev/null; for i in 1 2 3; do python -m pytest tests -q -p no:warnings 2>&1 | tail -3; done; python -m app.db && echo ok; find . -name '*.orig'"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_sY6MzfDWjfOgxa6mByEHVk",
+      "content": [
+       {
+        "text": "exit code: 0\n422 422 422 400 400 422 422 422 422 200 200 200 422 200\n................                                                         [100%]\n16 passed in 3.98s\n................                                                         [100%]\n16 passed in 3.97s\n................                                                         [100%]\n16 passed in 3.97s\nok\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQS9wgKEggkEAEYAjgBQgh0aGlua2luZxIM8Lfhl83278rlblIgGgzpvRI6IbyeUITMh+YiMP5Mfcvl8dB2ltuWlnnxSRpNEO63H7YCAAowMjIM7pfzAjwMYovHDCgYdYsnBEIdiCqSCG6TN84XZZDE4xihhltomNAEJZfH53jds+QJlQ/yUDuvVvOqZjuQuAO1HYURFp6L/8XZLe0WBhNDw2avHROG68+bSJXYkqZvy3wP6hzARDa6i4Z6jYYMvZ8D9Wcv8+e1ELHqF8UfQIzWl0pwGySQyqYabaQK81rsEc4FAsxqvEX+h/2PcGwVL1cUweQV6ehz+gCWHmnymoz0oAGXzmEPYySaMm5ElH5c/CdmfcK52IR1Jx88b7BJv8POmohLPHQcI6mgMe98mZJBdc9if1eILm2GAi2ypytGI8AlQ2oYensffa/GKpRxlMeSb7Kr9bNKMNRZvFUjo6x0MjQwemxU5T0jucryNUCmEG2G55Zp5L2k26pvN94IvtUuNEZJ9jQlNLyPlXb9tWgAZKEApghCLPuYtP4UFoWpoHFlHpumoOr6/LVe5WzBhaT/KOk7rTm91Ibr46SJGkXaOLKIpwNEkM6d7gkWXrfxCYem4RopIASNv7fHRDkxDjBIeI8Xm97jaEmsDYd91OJeqkZ/yj4sC2UiMUqyK8j7kW2H/JQjGFuhbtDhiC9SEhZJX3fpOKqDjEecy+7yYemhUDUEBCz0sgPLRkXEawyCqw+IX21hinKa7vAFmmw1SYNKxn0m9EkOnMm5NmpUjXMtpqY7ZBbhhUKFWEWOLgUIA+4QzIFn44KHXXR/955gOmHr8IXs83DPUamhBmz3HJFP72jpHl//PJgAE+nZPqS+M5kAjnOnjgBtlU3b7Pbbodmgu1PlkcA10aSHB4Odlj6g9vzhFsQ3fpM3VKCAHL3fIMWOeRYigvgnLcYpsrck+xEiw23P9LU3pxGZOPjl+J+EgIaxWJXFfaBb0+r5UdDD7LwEj8PdXFWsMqRx13mgckwguQyeM6qXlxZBkKBocC54PlU7UwhBZdgegQDZdYvXbDdKwHHfR8am/FjMahB6X0PrmX13y/VcNQGsNlVmTFQRgbRrzlvxehZ3ydSL+btVDjUDsdVEqvQBM5w+1f/4uCjxbDcQQekY2nceweV379fVfFwNFJJ1PNwHZfTSVoqSYP/pxKeHir05SmqrhOGti1ejtAibqpUoB3YFdtMhMx65qzXSsgLwq97Mozjg6XLVKQisrW3UhBirF89Uw151D4TEnuL8BS4raNIn2jk/jQyQ3+0yr93ewoSIGZolXR0CJ4zP1K2KjMZl7f++XKflPHQk+nYUHjOuvqh5RVn/r+MCgoXXEp7dwuInStpqmNswORkaxozDHy2lyfbO49fch2669nrr4h+kBNBPI89bWgtboriw8c2MSrb0CQWOgMm1AWNQWddG3Tws6ziTEnXKFPFCCS2+95jYuW2Ft1VMLvKVOs6go7S1RuOAP0fqPlM1Otw7eDc9E3pHqiAYAQ=="
+      }
+     }
+    },
+    {
+     "text": "I fixed the defects I found against R1\u2013R8. `python -m pytest tests` passes (16 tests, three runs in a row), including concurrent tests against 4 server workers. In a separate manual run with 16 workers, 4,000 transfers all returned 201. The schema step also worked on a copy of the old schema with a row in it, run in parallel and then again.\n\n**Defects fixed**\n\n| Area | Problem | Fix |\n|---|---|---|\n| Balances (R1, R2, R5) | Concurrent transfers overwrote each other's balance updates and could overspend. | Account rows are locked, and balances are updated by adding or subtracting the amount. |\n| Same account (R8) | A transfer from an account to itself created money. | Returns 422. |\n| Tenant isolation (R4) | Money could be sent to another tenant's account. | Returns 404. |\n| Currency (R3) | Currency was never checked. | Returns 422 on a mismatch. |\n| 500s under load (R5) | Every request opened a new connection with no cap. | Connections are capped per process, and a request waits if the server has none free. Deadlocks are retried. |\n| Other 500s (R5) | Very large amounts, `NaN`, NUL or broken Unicode characters, bad cursors and unknown time zones crashed requests. | These are now rejected with a 4xx. |\n| Daily limit (R6) | The day was the database's day, and concurrent transfers could exceed the limit. | The day follows the tenant's time zone, and one tenant's transfers run one at a time. |\n| History (R7) | Transfers with the same `created_at` were skipped between pages. A `+` in an unencoded cursor could also break it. | Pages are ordered by `created_at` and `id`, with a URL-safe cursor. |\n\nThe only schema change is a new index on `transfers (tenant_id, created_at)`. New tests are in `tests/test_rules.py`.\n\n**Before you deploy**\n- **Existing wrong balances are not repaired.** The fix only stops new errors. Opening balances aren't stored, so you'll need an outside record to reconcile them. It's also worth looking in `transfers` for self-transfers, currency mismatches and transfers to another tenant's account.\n- **Connection setting:** keep workers \u00d7 `DB_POOL_SIZE` (default 10) below PostgreSQL's `max_connections`. I added this to the README. A request that can't connect for about 30 seconds still fails.\n- **Behaviour changes:**\n  - Cursors issued before the deploy now return 422.\n  - `PUT /tenants` rejects unknown time zones. A bad zone already stored in the table is treated as UTC.\n  - Tenant IDs longer than 255 characters are rejected.\n- **Other systems:** transfers they write count toward the daily total, but their writes don't wait for this service's per-tenant lock. The daily limit is only guaranteed for transfers made through this API."
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "Check your work against the task. If something is not done, continue with the tools now. If everything is done, reply with the single word DONE."
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQSsAoKEggkEAEYAjgBQgh0aGlua2luZxIMzw4LjLB8WUF+MRJeGgzgfUaIIwP5fYa0pYkiMIzoGO3kG+DU+rVoq5JKLZJd7JPMhMuQWLFmdb5X7ojFW92ZlykeoLLHS7sFafkCZSrLCcCjWBKU2rnT0yD6dNRo74dspSNzJ73y2Z+u0E0mraTl5oBq60XDHBEZx1Pb3VSlOguqQkMUgBPPCu1u+vY9O+1CJXVMs1ZpPVOTfYW2LwC6r6QGl+NVZCqDMcsMhocXS1g24tq/NqKIv5AtIvdTEXttVt47ugXdx0rdtMGkNyk6nC06CqOiUINCXzI2xIf43OfjiYuu+KkitVOk5brRUviQFbwqbGz/GSSpTCAh+wa5Sg2kt0AbnVD0mBIIQfKYbW4gLgpbepYaFMM8PSpZXXtWcwyv9dQiHl79K74Wkhd6zcoba6atZEuIQQkSgLPXSsbm/0il/yZF3tWzIxBSVPk/0ZDSLbfoC/DJjZi+kLybYKLGVtxq0Z3IKigX4EVPLVpLvn+9ocDw3P1I6NjfOq9KOJFZii/soYfG7OLVhp3uTaNZ1VAyC3WvbV0ZmGc0M1KoFoZrXJrSdYY1lJ8Nu67rwsaAAA6LL3zakNYRKgT9FQvYjw4IFAzZI6Lzw8M2PrtP0XaPfE/fOB2ENlkQCAWQ1Ucmgx/jadqFZDOTc2luzhTazoLfcto1CBBzoOxfhPQhygaQugsIsxcMku+MNZANrUWqVdtegIMnx8x3xpzboQPwfK1uh9NUcWXgDKXD4KKId2TbJHQrFT5QwkugWHb7y6HauVHQiTFjwO6B7KkQy0AU03oPFccFEh2/dXBhy7c5OLr0ghlB0RUT/5l2KMB9rh2LCXRgTOYd4pbb8b5H14oh+lYLSUqCemUGBPFesFVe5JvixnrCAegISWfA5ItiWaMSBGRKLNLqkm3pcDhXEpZg8+orD1eNb+w5T2VWcUhpjcGKA4YaUKGACM0tLwfs9JyuHCB3qwYnZyASi9rkmCPdbAEGJYFDqowDJ88L0+9fZsjraH9l9EmUJbJVx/t1kj+J9RVS2XRF8yKDvncbyVLuA++HvBQHf15h4ZCmJWvn328QqiTuGc8f9HgSYf4x1oBEXzNE5bDAWGLy8iSziL7kEyl8pGIe++9atjedJX88PX5ddYRts3CzWXne8t6l4zTUBolmc8IxnU/fkDKt5if/hfRFZ2RdNYs6iJepzVGfYtOzp+1N728Si9cK+raOh2UWjFRitra+cI5XWskU63k8P8evhz8fGf4/c6ezsqqQd14iJwQQdKA4IgvTtx9/JXG7ue6CQSrvq2Icrm2OlIurblXZDoONbxpxfNwzAzos3sANt3HlYaps+yG/Mzz93EJRQ7/EXbbj4ZxJTSGqOlVUa+jrrbq3bvtQMWy1rfFXiK8k8Jj46nEZQ3YNycGrVdB9Rb4j3WdBL4Fm2bcr+jbdraO+4VB1J5NPS9uVvO/Cm1gxZojgHprdAQT6L4rYDcBmbaDpw7G1XLoEj8oMtJiE+U6U88u2WeYaOghffmTEGehIJGADSYrwykJnFmUSZ24JCxieEMaV85M+0HEQBJ4kszur+gqaSYPxFHh3gF3MOXAFsBJwme9U00hWaAvebgJSsa8LtJc8j7MUM1Rya0Bpxjh3693111M3Hl9i50XmRoItbHoGfDi7dfbzHeonCz8oosoIKoVfKEj8X+qB9S5bGjBCJiWX1sj2vXSXdaqW9xWH46WX5ERL+8hg75p+aiAQKNldf7UB3RgB"
+      }
+     }
+    },
+    {
+     "text": "DONE"
+    }
+   ]
+  }
+ ]
+}

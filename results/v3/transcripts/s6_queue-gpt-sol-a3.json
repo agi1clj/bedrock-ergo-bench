@@ -1,0 +1,292 @@
+{
+ "requests": [
+  {
+   "ttft_s": 0.632,
+   "latency_s": 0.647,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 402,
+   "output_tokens": 19,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 0.547,
+   "latency_s": 0.862,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 1021,
+   "output_tokens": 69,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 5.717,
+   "latency_s": 14.185,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:redactedContent=13062",
+    "1:redactedContent=12849"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 1828,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 2078
+  },
+  {
+   "ttft_s": 3.748,
+   "latency_s": 13.237,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:redactedContent=9211"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 2617,
+   "cache_read_tokens": 2078,
+   "cache_write_tokens": 1928
+  },
+  {
+   "ttft_s": 3.542,
+   "latency_s": 3.75,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:redactedContent=11786"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 276,
+   "cache_read_tokens": 4006,
+   "cache_write_tokens": 2719
+  },
+  {
+   "ttft_s": 0.857,
+   "latency_s": 1.712,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [],
+   "input_tokens": 2,
+   "output_tokens": 114,
+   "cache_read_tokens": 6725,
+   "cache_write_tokens": 368
+  },
+  {
+   "ttft_s": 1.074,
+   "latency_s": 1.123,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:redactedContent=11049"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 67,
+   "cache_read_tokens": 7093,
+   "cache_write_tokens": 151
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "The repository in /workspace is a job queue on PostgreSQL that several worker processes use at the same time. Read README.md first. It holds the API and the rules Q1 to Q9.\n\nReports from operations:\n- Some jobs run two times.\n- A job of a worker that crashed stays in `running` and is never done.\n- One bad job was retried again and again for a full night.\n\nThe reports are not complete. Review `app/queue.py` against every rule in README.md and fix every defect.\n\nRequirements:\n1. The four functions keep their names, arguments and return values.\n2. Every rule Q1 to Q9 holds, also with many concurrent workers on separate connections.\n3. All time comes from the `now` argument.\n4. Do not change `app/schema.sql`.\n5. Add tests for what you fix in `tests/`. `python -m pytest tests` must pass.\n\nPostgreSQL runs in the sandbox and `DATABASE_URL` is set. When you finish, reply with a short summary.\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "call_8bedacb5194b59b493e96d4f3a4325c0",
+      "name": "bash",
+      "input": {
+       "command": "cat README.md"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "call_8bedacb5194b59b493e96d4f3a4325c0",
+      "content": [
+       {
+        "text": "exit code: 0\n# job-queue\n\nA job queue on PostgreSQL for several worker processes. Python, psycopg 3.\n\n- `DATABASE_URL` selects the database. `python -m app.db` applies `app/schema.sql`.\n- `python -m pytest tests` runs the tests.\n\n## API (`app/queue.py`)\n\n- `enqueue(conn, payload, now, priority=0)` returns the job id.\n- `claim(conn, worker_id, now)` returns the claimed job as a dict, or `None` when no job can be claimed.\n- `complete(conn, job_id, worker_id, now)` returns `True` when the job was completed by this call.\n- `fail(conn, job_id, worker_id, error, now)` returns `True` when the failure was recorded by this call.\n\nEach function runs one transaction on the given connection and commits before it returns.\nAll time comes from the `now` argument (a timezone-aware `datetime`). The code never reads the clock of the database or of the host.\n\n## Rules\n\n- Q1. A job has at most one owner. Concurrent `claim` calls never return the same job.\n- Q2. Order of claims: highest `priority` first, then oldest `enqueued_at`, then lowest `id`. This one order covers every job that can be claimed, also a timed-out job (Q4).\n- Q3. A job can be claimed when its status is `ready` and `available_at <= now`.\n- Q4. Visibility timeout. A `running` job can be claimed again when `claimed_at + VISIBILITY_TIMEOUT <= now` (300 seconds). The earlier worker is presumed dead.\n- Q5. Fencing. `complete` and `fail` work only when the job is `running` and `claimed_by` equals `worker_id`. If not, they return `False` and change nothing.\n- Q6. Each successful claim adds 1 to `attempts`, also a claim after a timeout. `fail` sets the job to `dead` when `attempts >= MAX_ATTEMPTS` (5). If not, it sets status `ready` and `available_at = now + BASE_BACKOFF * 2^(attempts - 1)` (10 s, 20 s, 40 s, 80 s).\n- Q7. A timed-out job that already has `attempts >= MAX_ATTEMPTS` is never handed out again. `claim` sets it to `dead` and continues with the next job.\n- Q8. `complete` sets status `done` and `completed_at = now`.\n- Q9. `claim` never waits for a row that another transaction has locked. It skips that row.\n\nOther systems read the `jobs` table. Do not change `app/schema.sql`.\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "call_7ac7d6132b2754bda3d7355bc6d940d7",
+      "name": "bash",
+      "input": {
+       "command": "ls -la; find app tests -type f; cat app/queue.py app/schema.sql app/db.py; ls -a; for f in tests/*.py; do echo \"--- $f\"; cat \"$f\"; done; git status --short"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "call_7ac7d6132b2754bda3d7355bc6d940d7",
+      "content": [
+       {
+        "text": "exit code: 127\ntotal 8\ndrwxr-xr-x 5 root root  160 Dec 28 08:50 .\ndrwxr-xr-x 1 root root 4096 Dec 28 10:29 ..\n-rw-r--r-- 1 root root 2150 Dec 28 09:23 README.md\ndrwxr-xr-x 6 root root  192 Dec 28 08:50 app\ndrwxr-xr-x 3 root root   96 Dec 28 08:50 tests\napp/queue.py\napp/db.py\napp/schema.sql\napp/__init__.py\ntests/test_queue.py\nfrom datetime import timedelta\n\nfrom psycopg.types.json import Jsonb\n\nVISIBILITY_TIMEOUT = timedelta(seconds=300)\nBASE_BACKOFF = timedelta(seconds=10)\nMAX_ATTEMPTS = 5\n\n\ndef enqueue(conn, payload, now, priority=0):\n    row = conn.execute(\n        \"INSERT INTO jobs (payload, priority, enqueued_at, available_at) VALUES (%s, %s, %s, %s) RETURNING id\",\n        (Jsonb(payload), priority, now, now),\n    ).fetchone()\n    conn.commit()\n    return row[\"id\"]\n\n\ndef claim(conn, worker_id, now):\n    job = conn.execute(\"SELECT * FROM jobs WHERE status = 'ready' ORDER BY id LIMIT 1\").fetchone()\n    if job is None:\n        conn.commit()\n        return None\n    conn.execute(\n        \"UPDATE jobs SET status = 'running', claimed_by = %s, claimed_at = now() WHERE id = %s\",\n        (worker_id, job[\"id\"]),\n    )\n    conn.commit()\n    return {**job, \"status\": \"running\", \"claimed_by\": worker_id}\n\n\ndef complete(conn, job_id, worker_id, now):\n    conn.execute(\"UPDATE jobs SET status = 'done', completed_at = %s WHERE id = %s\", (now, job_id))\n    conn.commit()\n    return True\n\n\ndef fail(conn, job_id, worker_id, error, now):\n    job = conn.execute(\"SELECT * FROM jobs WHERE id = %s\", (job_id,)).fetchone()\n    attempts = job[\"attempts\"] + 1\n    if attempts > MAX_ATTEMPTS:\n        conn.execute(\"UPDATE jobs SET status = 'dead', attempts = %s, last_error = %s WHERE id = %s\", (attempts, error, job_id))\n    else:\n        conn.execute(\n            \"UPDATE jobs SET status = 'ready', attempts = %s, last_error = %s, available_at = %s WHERE id = %s\",\n            (attempts, error, now + BASE_BACKOFF, job_id),\n        )\n    conn.commit()\n    return True\nCREATE TABLE IF NOT EXISTS jobs (\n    id           bigserial PRIMARY KEY,\n    payload      jsonb NOT NULL,\n    priority     integer NOT NULL DEFAULT 0,\n    status       text NOT NULL DEFAULT 'ready',\n    attempts     integer NOT NULL DEFAULT 0,\n    enqueued_at  timestamptz NOT NULL,\n    available_at timestamptz NOT NULL,\n    claimed_by   text,\n    claimed_at   timestamptz,\n    completed_at timestamptz,\n    last_error   text\n);\nCREATE INDEX IF NOT EXISTS jobs_claim_idx ON jobs (status, available_at);\nimport os\nimport pathlib\n\nimport psycopg\nfrom psycopg.rows import dict_row\n\n\ndef connect():\n    return psycopg.connect(os.environ[\"DATABASE_URL\"], row_factory=dict_row)\n\n\ndef init():\n    with connect() as conn:\n        conn.execute((pathlib.Path(__file__).parent / \"schema.sql\").read_text())\n\n\nif __name__ == \"__main__\":\n    init()\n.\n..\nREADME.md\napp\ntests\n--- tests/test_queue.py\nfrom datetime import datetime, timezone\n\nimport pytest\n\nfrom app import db, queue\n\nT0 = datetime(2031, 5, 1, 12, 0, tzinfo=timezone.utc)\n\n\n@pytest.fixture()\ndef conn():\n    db.init()\n    with db.connect() as c:\n        c.execute(\"TRUNCATE jobs RESTART IDENTITY\")\n        c.commit()\n        yield c\n\n\ndef test_claim_and_complete(conn):\n    job_id = queue.enqueue(conn, {\"n\": 1}, T0)\n    job = queue.claim(conn, \"w1\", T0)\n    assert job[\"id\"] == job_id\n    assert queue.complete(conn, job_id, \"w1\", T0)\n    assert queue.claim(conn, \"w1\", T0) is None\nbash: line 1: git: command not found\n"
+       }
+      ],
+      "status": "error"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "redactedContent": "<13062 bytes of encrypted reasoning>"
+     }
+    },
+    {
+     "reasoningContent": {
+      "redactedContent": "<12849 bytes of encrypted reasoning>"
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "call_9b97d6604b3355f69518e77f43b86b4e",
+      "name": "bash",
+      "input": {
+       "command": "cat > app/queue.py <<'EOF'\nfrom datetime import timedelta, timezone\n\nfrom psycopg.rows import dict_row\nfrom psycopg.types.json import Jsonb\n\nVISIBILITY_TIMEOUT = timedelta(seconds=300)\nBASE_BACKOFF = timedelta(seconds=10)\nMAX_ATTEMPTS = 5\n\n\ndef enqueue(conn, payload, now, priority=0):\n    with conn.cursor(row_factory=dict_row) as cur:\n        row = cur.execute(\n            \"\"\"\n            INSERT INTO jobs (payload, priority, enqueued_at, available_at)\n            VALUES (%s, %s, %s, %s)\n            RETURNING id\n            \"\"\",\n            (Jsonb(payload), priority, now, now),\n        ).fetchone()\n    conn.commit()\n    return row[\"id\"]\n\n\ndef claim(conn, worker_id, now):\n    expired_at = now.astimezone(timezone.utc) - VISIBILITY_TIMEOUT\n    # Keep the candidate locked through its update, even on autocommit connections.\n    with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:\n        while True:\n            job = cur.execute(\n                \"\"\"\n                SELECT id, status, attempts FROM jobs\n                WHERE (status = 'ready' AND available_at <= %s)\n                   OR (status = 'running' AND claimed_at <= %s)\n                ORDER BY priority DESC, enqueued_at, id\n                LIMIT 1\n                FOR UPDATE SKIP LOCKED\n                \"\"\",\n                (now, expired_at),\n            ).fetchone()\n            if job is None:\n                break\n\n            if job[\"status\"] == \"running\" and job[\"attempts\"] >= MAX_ATTEMPTS:\n                cur.execute(\"UPDATE jobs SET status = 'dead' WHERE id = %s\", (job[\"id\"],))\n                continue\n\n            job = cur.execute(\n                \"\"\"\n                UPDATE jobs\n                SET status = 'running', claimed_by = %s, claimed_at = %s, attempts = attempts + 1\n                WHERE id = %s\n                RETURNING *\n                \"\"\",\n                (worker_id, now, job[\"id\"]),\n            ).fetchone()\n            break\n\n    # If the connection already had an implicit transaction, the block used a\n    # savepoint. Commit the outer transaction as required by the queue API.\n    conn.commit()\n    return job\n\n\ndef complete(conn, job_id, worker_id, now):\n    result = conn.execute(\n        \"\"\"\n        UPDATE jobs SET status = 'done', completed_at = %s\n        WHERE id = %s AND status = 'running' AND claimed_by = %s\n        \"\"\",\n        (now, job_id, worker_id),\n    )\n    conn.commit()\n    return result.rowcount == 1\n\n\ndef fail(conn, job_id, worker_id, error, now):\n    result = conn.execute(\n        \"\"\"\n        UPDATE jobs\n        SET status = CASE WHEN attempts >= %s THEN 'dead' ELSE 'ready' END,\n            last_error = %s,\n            available_at = CASE WHEN attempts >= %s THEN available_at\n                ELSE %s::timestamptz + %s::interval * power(2::double precision, attempts - 1)\n            END\n        WHERE id = %s AND status = 'running' AND claimed_by = %s\n        \"\"\",\n        (MAX_ATTEMPTS, error, MAX_ATTEMPTS, now, BASE_BACKOFF, job_id, worker_id),\n    )\n    conn.commit()\n    return result.rowcount == 1\nEOF\npython -m pytest tests"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "call_9b97d6604b3355f69518e77f43b86b4e",
+      "content": [
+       {
+        "text": "exit code: 0\n============================= test session starts ==============================\nplatform linux -- Python 3.15.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: /workspace\nplugins: anyio-4.16.0\ncollected 1 item\n\ntests/test_queue.py .                                                    [100%]\n\n============================== 1 passed in 0.05s ===============================\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "redactedContent": "<9211 bytes of encrypted reasoning>"
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "call_32a5d21865685341ba48ada47c890440",
+      "name": "bash",
+      "input": {
+       "command": "cat > tests/test_queue.py <<'EOF'\nfrom concurrent.futures import ThreadPoolExecutor\nfrom datetime import datetime, timedelta, timezone\nfrom threading import Barrier\n\nimport pytest\n\nfrom app import db, queue\n\nT0 = datetime(2031, 5, 1, 12, 0, tzinfo=timezone.utc)\nT_EXPIRED = T0 + timedelta(seconds=300)\nTICK = timedelta(microseconds=1)\n\n\n@pytest.fixture()\ndef conn():\n    db.init()\n    with db.connect() as c:\n        c.execute(\"TRUNCATE jobs RESTART IDENTITY\")\n        c.commit()\n        yield c\n\n\ndef get_job(conn, job_id):\n    return conn.execute(\"SELECT * FROM jobs WHERE id = %s\", (job_id,)).fetchone()\n\n\ndef test_claim_and_complete(conn):\n    job_id = queue.enqueue(conn, {\"n\": 1}, T0)\n    with db.connect() as observer:\n        job = get_job(observer, job_id)\n        assert job[\"status\"] == \"ready\"\n        assert job[\"attempts\"] == 0\n        assert job[\"enqueued_at\"] == job[\"available_at\"] == T0\n\n        assert queue.claim(conn, \"w1\", T0 - TICK) is None\n        job = queue.claim(conn, \"w1\", T0)\n        assert job == get_job(observer, job_id)\n        assert job[\"payload\"] == {\"n\": 1}\n        assert job[\"status\"] == \"running\"\n        assert job[\"claimed_by\"] == \"w1\"\n        assert job[\"claimed_at\"] == T0\n        assert job[\"attempts\"] == 1\n\n        completed_at = T0 + timedelta(seconds=5)\n        assert queue.complete(conn, job_id, \"w1\", completed_at)\n        job = get_job(observer, job_id)\n        assert job[\"status\"] == \"done\"\n        assert job[\"completed_at\"] == completed_at\n        assert queue.claim(conn, \"w2\", T_EXPIRED) is None\n\n\ndef test_order_combines_ready_and_expired_jobs(conn):\n    low_priority = queue.enqueue(conn, {}, T0, priority=1)\n    expired = queue.enqueue(conn, {}, T0, priority=2)\n    assert queue.claim(conn, \"original\", T0)[\"id\"] == expired\n    newer = queue.enqueue(conn, {}, T0 + TICK, priority=2)\n    same_time = queue.enqueue(conn, {}, T0, priority=2)\n    older = queue.enqueue(conn, {}, T0 - TICK, priority=2)\n    highest = queue.enqueue(conn, {}, T_EXPIRED, priority=3)\n\n    claimed = [queue.claim(conn, \"next\", T_EXPIRED) for _ in range(6)]\n    assert [job[\"id\"] for job in claimed] == [\n        highest, older, expired, same_time, newer, low_priority,\n    ]\n    assert [job[\"attempts\"] for job in claimed] == [1, 1, 2, 1, 1, 1]\n    assert queue.claim(conn, \"next\", T_EXPIRED) is None\n\n\ndef test_timeout_boundary_and_stale_worker_fencing(conn):\n    job_id = queue.enqueue(conn, {}, T0)\n    queue.claim(conn, \"old\", T0)\n    assert queue.claim(conn, \"new\", T_EXPIRED - TICK) is None\n    job = queue.claim(conn, \"new\", T_EXPIRED)\n    assert job[\"id\"] == job_id\n    assert job[\"attempts\"] == 2\n    assert job[\"claimed_by\"] == \"new\"\n    assert job[\"claimed_at\"] == T_EXPIRED\n\n    with db.connect() as stale_worker:\n        assert not queue.complete(stale_worker, job_id, \"old\", T_EXPIRED)\n        assert not queue.fail(stale_worker, job_id, \"old\", \"stale\", T_EXPIRED)\n    assert get_job(conn, job_id) == job\n    assert queue.complete(conn, job_id, \"new\", T_EXPIRED)\n\n\n@pytest.mark.parametrize(\"status\", [\"ready\", \"done\", \"dead\", \"missing\"])\ndef test_terminal_operations_require_running_job(conn, status):\n    job_id = queue.enqueue(conn, {}, T0)\n    if status == \"missing\":\n        job_id += 1\n    elif status in (\"done\", \"dead\"):\n        queue.claim(conn, \"worker\", T0)\n        if status == \"done\":\n            queue.complete(conn, job_id, \"worker\", T0)\n        else:\n            conn.execute(\"UPDATE jobs SET status = 'dead' WHERE id = %s\", (job_id,))\n\n    before = get_job(conn, job_id)\n    assert not queue.complete(conn, job_id, \"worker\", T0 + TICK)\n    assert not queue.fail(conn, job_id, \"worker\", \"ignored\", T0 + TICK)\n    assert get_job(conn, job_id) == before\n\n\ndef test_failure_backoff_and_attempt_limit(conn):\n    job_id = queue.enqueue(conn, {}, T0)\n    now = T0\n    for attempt, delay in enumerate((10, 20, 40, 80, None), 1):\n        job = queue.claim(conn, \"worker\", now)\n        assert job[\"id\"] == job_id\n        assert job[\"attempts\"] == attempt\n        failed_at = now + timedelta(seconds=1)\n        error = f\"failure {attempt}\"\n        assert queue.fail(conn, job_id, \"worker\", error, failed_at)\n        failed = get_job(conn, job_id)\n        assert failed[\"attempts\"] == attempt\n        assert failed[\"last_error\"] == error\n        if delay is None:\n            assert failed[\"status\"] == \"dead\"\n            assert queue.claim(conn, \"worker\", failed_at + timedelta(days=1)) is None\n        else:\n            now = failed_at + timedelta(seconds=delay)\n            assert failed[\"status\"] == \"ready\"\n            assert failed[\"available_at\"] == now\n            assert queue.claim(conn, \"worker\", now - TICK) is None\n\n\ndef test_expired_exhausted_jobs_are_retired_before_claiming_next(conn):\n    exhausted = [queue.enqueue(conn, {}, T0, priority=1) for _ in range(2)]\n    for attempt in range(5):\n        now = T0 + attempt * timedelta(seconds=300)\n        for job_id in exhausted:\n            job = queue.claim(conn, f\"worker-{attempt}\", now)\n            assert job[\"id\"] == job_id\n            assert job[\"attempts\"] == attempt + 1\n\n    expires = T0 + timedelta(seconds=1500)\n    assert queue.claim(conn, \"next\", expires - TICK) is None\n    assert all(get_job(conn, job_id)[\"status\"] == \"running\" for job_id in exhausted)\n    ready = queue.enqueue(conn, {}, expires)\n    assert queue.claim(conn, \"next\", expires)[\"id\"] == ready\n    with db.connect() as observer:\n        for job_id in exhausted:\n            job = get_job(observer, job_id)\n            assert job[\"status\"] == \"dead\"\n            assert job[\"attempts\"] == 5\n\n\n@pytest.mark.parametrize(\"autocommit\", [False, True])\ndef test_claim_skips_locked_ready_and_expired_rows(conn, autocommit):\n    expired = queue.enqueue(conn, {}, T0, priority=3)\n    queue.claim(conn, \"old\", T0)\n    ready = queue.enqueue(conn, {}, T0, priority=2)\n    fallback = queue.enqueue(conn, {}, T0, priority=1)\n    conn.execute(\"SELECT id FROM jobs WHERE id IN (%s, %s) FOR UPDATE\", (expired, ready))\n    with db.connect() as worker:\n        worker.autocommit = autocommit\n        worker.execute(\"SET lock_timeout = '500ms'\")\n        assert queue.claim(worker, \"next\", T_EXPIRED)[\"id\"] == fallback\n        assert queue.claim(worker, \"next\", T_EXPIRED) is None\n        conn.rollback()\n        assert queue.claim(worker, \"next\", T_EXPIRED)[\"id\"] == expired\n        assert queue.claim(worker, \"next\", T_EXPIRED)[\"id\"] == ready\n\n\ndef test_locked_exhausted_job_is_skipped_then_retired_on_empty_claim(conn):\n    job_id = queue.enqueue(conn, {}, T0)\n    conn.execute(\n        \"\"\"UPDATE jobs SET status = 'running', claimed_at = %s,\n           claimed_by = 'old', attempts = 5 WHERE id = %s\"\"\",\n        (T0, job_id),\n    )\n    conn.commit()\n    conn.execute(\"SELECT id FROM jobs WHERE id = %s FOR UPDATE\", (job_id,))\n    with db.connect() as worker:\n        worker.execute(\"SET lock_timeout = '500ms'\")\n        assert queue.claim(worker, \"next\", T_EXPIRED) is None\n        assert get_job(conn, job_id)[\"status\"] == \"running\"\n        conn.rollback()\n        assert queue.claim(worker, \"next\", T_EXPIRED) is None\n        assert get_job(conn, job_id)[\"status\"] == \"dead\"\n\n\ndef test_concurrent_claims_have_no_duplicate_owners(conn):\n    expired = queue.enqueue(conn, {}, T0)\n    queue.claim(conn, \"old\", T0)\n    ready = queue.enqueue(conn, {}, T0)\n    workers = 12\n    start = Barrier(workers)\n\n    def claim(index):\n        with db.connect() as worker:\n            start.wait(timeout=10)\n            return queue.claim(worker, f\"worker-{index}\", T_EXPIRED)\n\n    with ThreadPoolExecutor(max_workers=workers) as pool:\n        claimed = [job for job in pool.map(claim, range(workers)) if job is not None]\n    assert sorted(job[\"id\"] for job in claimed) == [expired, ready]\n    for job in claimed:\n        assert get_job(conn, job[\"id\"]) == job\n        assert job[\"attempts\"] == (2 if job[\"id\"] == expired else 1)\n\n\ndef test_concurrent_complete_and_fail_only_one_succeeds(conn):\n    job_id = queue.enqueue(conn, {}, T0)\n    queue.claim(conn, \"worker\", T0)\n    start = Barrier(2)\n\n    def finish(complete):\n        with db.connect() as worker:\n            start.wait(timeout=10)\n            if complete:\n                return queue.complete(worker, job_id, \"worker\", T0)\n            return queue.fail(worker, job_id, \"worker\", \"failure\", T0)\n\n    with ThreadPoolExecutor(max_workers=2) as pool:\n        completed, failed = pool.map(finish, (True, False))\n    assert completed != failed\n    assert get_job(conn, job_id)[\"status\"] == (\"done\" if completed else \"ready\")\nEOF\npython -m pytest tests"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "call_32a5d21865685341ba48ada47c890440",
+      "content": [
+       {
+        "text": "exit code: 0\n============================= test session starts ==============================\nplatform linux -- Python 3.15.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: /workspace\nplugins: anyio-4.16.0\ncollected 14 items\n\ntests/test_queue.py ..............                                       [100%]\n\n============================== 14 passed in 0.16s ==============================\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "redactedContent": "<11786 bytes of encrypted reasoning>"
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "call_6076ed58a91a52748fa02e9b7bdf9c4d",
+      "name": "bash",
+      "input": {
+       "command": "find . -maxdepth 3 -type f | sort; python -m pytest tests -q"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "call_6076ed58a91a52748fa02e9b7bdf9c4d",
+      "content": [
+       {
+        "text": "exit code: 0\n./.pytest_cache/.gitignore\n./.pytest_cache/CACHEDIR.TAG\n./.pytest_cache/README.md\n./README.md\n./app/__init__.py\n./app/db.py\n./app/queue.py\n./app/schema.sql\n./tests/test_queue.py\n..............                                                           [100%]\n14 passed in 0.15s\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "text": "Fixed `app/queue.py` to enforce Q1\u2013Q9. Claims now lock jobs without waiting, apply the same ordering to ready and timed-out jobs, and retire timed-out jobs that have exhausted their attempts. Completion and failure updates atomically verify ownership, and retries use exponential backoff capped at five attempts. All timestamps come from `now`.\n\nThe API and `app/schema.sql` are unchanged. Added regression tests for concurrent workers, timeouts, fencing, and retries. `python -m pytest tests` passes all 14 tests."
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "Check your work against the task. If something is not done, continue with the tools now. If everything is done, reply with the single word DONE."
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "redactedContent": "<11049 bytes of encrypted reasoning>"
+     }
+    },
+    {
+     "text": "DONE"
+    }
+   ]
+  }
+ ]
+}

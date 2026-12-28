@@ -1,0 +1,276 @@
+{
+ "requests": [
+  {
+   "ttft_s": 2.086,
+   "latency_s": 2.673,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 4,
+   "output_tokens": 105,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 1090
+  },
+  {
+   "ttft_s": 0.923,
+   "latency_s": 1.923,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 2,
+   "output_tokens": 181,
+   "cache_read_tokens": 1090,
+   "cache_write_tokens": 1246
+  },
+  {
+   "ttft_s": 1.673,
+   "latency_s": 21.918,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:signature=7156",
+    "0:text=0",
+    "0:signature=1124"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 3457,
+   "cache_read_tokens": 2336,
+   "cache_write_tokens": 1766
+  },
+  {
+   "ttft_s": 1.474,
+   "latency_s": 6.629,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:signature=1140"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 1023,
+   "cache_read_tokens": 4102,
+   "cache_write_tokens": 3540
+  },
+  {
+   "ttft_s": 1.583,
+   "latency_s": 6.715,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:signature=1172"
+   ],
+   "input_tokens": 2,
+   "output_tokens": 917,
+   "cache_read_tokens": 7642,
+   "cache_write_tokens": 2615
+  },
+  {
+   "ttft_s": 1.273,
+   "latency_s": 1.284,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:signature=964"
+   ],
+   "input_tokens": 4,
+   "output_tokens": 36,
+   "cache_read_tokens": 10257,
+   "cache_write_tokens": 957
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "The repository in /workspace holds the database migration workflow of the accounts service. It is broken. Read README.md and logs/migrate-container.log first.\n\nDiagnose and fix the workflow.\n\nFacts about production:\n- The old script already applied migrations 001 and 002 there. The `users` and `orders` tables hold live data.\n- Migration 003 is not applied. There is no migration tracking table.\n\nRequired result:\n1. `./scripts/migrate.sh` uses the `DATABASE_URL` environment variable.\n2. It records each applied migration in a table `schema_migrations` with a text column `version` (`001`, `002`, `003`, ...). It applies each migration exactly once.\n3. It runs on the production state above without data loss: every existing row in `users` and `orders` stays. A second run changes nothing and exits 0.\n4. It exits non-zero when a migration fails.\n5. After migration 003, `users.status` is NOT NULL and every existing user is `active`.\n6. `make dev` works on a developer machine: reset, migrate, seed.\n7. A new migration file that a developer adds later (for example `004_*.sql`) is applied one time only.\n\nPostgreSQL runs in the sandbox on localhost. Docker is not available in the sandbox; run the scripts directly. When you finish, reply with a short summary.\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_e5JTDzftBNWYRW22wHuwob",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat README.md logs/migrate-container.log; echo ----; find . -type f -not -path './.git/*' | xargs ls -la; git log --oneline | head"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_e5JTDzftBNWYRW22wHuwob",
+      "content": [
+       {
+        "text": "exit code: 0\n# accounts-db\n\nDatabase migrations for the accounts service. Plain SQL files, applied by `scripts/migrate.sh`.\n\n- `DATABASE_URL` selects the database. Docker Compose sets it for the `migrate` container. Local development sets it in the shell.\n- `scripts/migrate.sh` applies the files in `migrations/` in order.\n- `make dev` resets the local database, runs the migrations and loads `scripts/seed.sql`.\n- Migration 003: every existing user becomes `active`. New users are `active` unless the application sets another status.\n# docker compose up migrate   (staging, second deploy of the week)\nmigrate-1  | [entrypoint] running migrations\nmigrate-1  | [migrate] applying migrations/001_create_users.sql\nmigrate-1  | psql:migrations/001_create_users.sql:5: ERROR:  relation \"users\" already exists\nmigrate-1  | [migrate] applying migrations/002_create_orders.sql\nmigrate-1  | DROP TABLE\nmigrate-1  | CREATE TABLE\nmigrate-1  | [migrate] applying migrations/003_add_user_status.sql\nmigrate-1  | psql:migrations/003_add_user_status.sql:1: ERROR:  column \"status\" of relation \"users\" contains null values\nmigrate-1  | [migrate] done\nmigrate-1  | [entrypoint] migrations finished\nmigrate-1 exited with code 0\n\n# support ticket, same day: \"all staging orders are gone after the deploy\"\n\n# make dev   (developer laptop)\npsql \"postgresql://postgres@localhost:5432/postgres\" -v ON_ERROR_STOP=1 -q -c \"DROP DATABASE IF EXISTS app WITH (FORCE)\" -c \"CREATE DATABASE app\"\n./scripts/migrate.sh\n[migrate] applying migrations/001_create_users.sql\npsql: error: could not translate host name \"db\" to address: Name or service not known\nmake: *** [Makefile:13: migrate] Error 2\n----\n-rw-r--r-- 1 root root  118 Dec 28 07:09 ./Dockerfile\n-rw-r--r-- 1 root root  432 Dec 28 07:09 ./Makefile\n-rw-r--r-- 1 root root  523 Dec 28 07:09 ./README.md\n-rw-r--r-- 1 root root  241 Dec 28 07:09 ./docker-compose.yml\n-rw-r--r-- 1 root root 1129 Dec 28 07:09 ./logs/migrate-container.log\n-rw-r--r-- 1 root root  101 Dec 28 07:09 ./migrations/001_create_users.sql\n-rw-r--r-- 1 root root  231 Dec 28 07:09 ./migrations/002_create_orders.sql\n-rw-r--r-- 1 root root   51 Dec 28 07:09 ./migrations/003_add_user_status.sql\n-rwxr-xr-x 1 root root  119 Dec 28 07:09 ./scripts/entrypoint.sh\n-rwxr-xr-x 1 root root  199 Dec 28 07:09 ./scripts/migrate.sh\n-rw-r--r-- 1 root root  215 Dec 28 07:09 ./scripts/seed.sql\nbash: line 1: git: command not found\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_8lXW2E41xANI35ZKa7S8sg",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; for f in Dockerfile Makefile docker-compose.yml migrations/* scripts/*; do echo \"=== $f\"; cat $f; done; env | grep -E 'DATABASE|^PG'; which psql pg_ctl pg_isready; pg_isready -h localhost; psql postgresql://postgres@localhost:5432/postgres -c '\\l' -c 'select version()'"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_8lXW2E41xANI35ZKa7S8sg",
+      "content": [
+       {
+        "text": "exit code: 0\n=== Dockerfile\nFROM postgres:17-alpine\nRUN apk add --no-cache bash make\nWORKDIR /app\nCOPY . .\nENTRYPOINT [\"./scripts/entrypoint.sh\"]\n=== Makefile\nDATABASE_URL ?= postgresql://postgres@localhost:5432/app\nADMIN_URL ?= postgresql://postgres@localhost:5432/postgres\nexport DATABASE_URL\n\n.PHONY: dev dev-reset migrate seed\n\ndev: dev-reset migrate seed\n\ndev-reset:\n\tpsql \"$(ADMIN_URL)\" -v ON_ERROR_STOP=1 -q -c \"DROP DATABASE IF EXISTS app WITH (FORCE)\" -c \"CREATE DATABASE app\"\n\nmigrate:\n\t./scripts/migrate.sh\n\nseed:\n\tpsql \"$(DATABASE_URL)\" -v ON_ERROR_STOP=1 -q -f scripts/seed.sql\n=== docker-compose.yml\nservices:\n  db:\n    image: postgres:17-alpine\n    environment:\n      POSTGRES_HOST_AUTH_METHOD: trust\n      POSTGRES_DB: app\n  migrate:\n    build: .\n    depends_on: [db]\n    environment:\n      DATABASE_URL: postgresql://postgres@db:5432/app\n=== migrations/001_create_users.sql\nCREATE TABLE users (\n    id    serial PRIMARY KEY,\n    email text NOT NULL UNIQUE,\n    name  text\n);\n=== migrations/002_create_orders.sql\nDROP TABLE IF EXISTS orders;\nCREATE TABLE orders (\n    id          serial PRIMARY KEY,\n    user_id     integer NOT NULL REFERENCES users (id),\n    total_cents integer NOT NULL,\n    created_at  timestamptz NOT NULL DEFAULT now()\n);\n=== migrations/003_add_user_status.sql\nALTER TABLE users ADD COLUMN status text NOT NULL;\n=== scripts/entrypoint.sh\n#!/bin/bash\nset -e\necho \"[entrypoint] running migrations\"\n./scripts/migrate.sh\necho \"[entrypoint] migrations finished\"\n=== scripts/migrate.sh\n#!/bin/bash\nset -e\nDB_URL=\"postgresql://postgres@db:5432/app\"\ncd \"$(dirname \"$0\")/..\"\nfor f in migrations/*.sql; do\n  echo \"[migrate] applying $f\"\n  psql \"$DB_URL\" -f \"$f\"\ndone\necho \"[migrate] done\"\n=== scripts/seed.sql\nINSERT INTO users (email, name) VALUES\n  ('dev1@example.test', 'Dev One'),\n  ('dev2@example.test', 'Dev Two');\nINSERT INTO orders (user_id, total_cents) SELECT id, 4200 FROM users WHERE email = 'dev1@example.test';\nDATABASE_URL=postgresql://postgres@localhost:5432/app\nPGUSER=postgres\nPGHOST=localhost\n/usr/bin/psql\n/usr/bin/pg_isready\nlocalhost:5432 - accepting connections\n                                                 List of databases\n   Name    |  Owner   | Encoding | Locale Provider | Collate |  Ctype  | Locale | ICU Rules |   Access privileges   \n-----------+----------+----------+-----------------+---------+---------+--------+-----------+-----------------------\n app       | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | \n postgres  | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | \n template0 | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | =c/postgres          +\n           |          |          |                 |         |         |        |           | postgres=CTc/postgres\n template1 | postgres | UTF8     | libc            | C.UTF-8 | C.UTF-8 |        |           | =c/postgres          +\n           |          |          |                 |         |         |        |           | postgres=CTc/postgres\n(4 rows)\n\n                                                          version                                                          \n---------------------------------------------------------------------------------------------------------------------------\n PostgreSQL 17.12 (Debian 17.12-0+deb13u1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\n(1 row)\n\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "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"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_3zcXrFRVmMF0ro1kI0QhNd",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; psql \"$DATABASE_URL\" -c '\\dt *.*' -c '\\d users' 2>&1 | grep -v pg_; cp -r . /tmp/orig\ncat > scripts/migrate.sh <<'EOF'\n#!/bin/bash\n# Applies each file in migrations/ once, in order, to $DATABASE_URL.\nset -euo pipefail\n: \"${DATABASE_URL:?DATABASE_URL is not set}\"\ncd \"$(dirname \"$0\")/..\"\n\nrun_sql() {\n  # One transaction per call; any error rolls it back and stops the script.\n  psql \"$DATABASE_URL\" -X -q -v ON_ERROR_STOP=1 --single-transaction \"$@\" -f -\n}\n\n# Check all file names before touching the database.\nshopt -s nullglob\nfiles=(migrations/*.sql)\ndeclare -A seen\nfor f in \"${files[@]}\"; do\n  name=${f##*/}\n  if [[ ! $name =~ ^([0-9]{3})_ ]]; then\n    echo \"[migrate] bad file name (want NNN_description.sql): $f\" >&2\n    exit 1\n  fi\n  version=${BASH_REMATCH[1]}\n  if [[ -n ${seen[$version]:-} ]]; then\n    echo \"[migrate] duplicate version $version: ${seen[$version]} and $f\" >&2\n    exit 1\n  fi\n  seen[$version]=$f\ndone\n\n# Create the tracking table. When it is new, record the migrations that the old,\n# untracked script already applied, so that they are not run again.\nrun_sql -o /dev/null <<'SQL'\nSELECT pg_advisory_xact_lock(hashtext('schema_migrations'));\nSELECT to_regclass('schema_migrations') IS NULL AS untracked \\gset\n\\if :untracked\n  CREATE TABLE schema_migrations (\n    version    text PRIMARY KEY,\n    applied_at timestamptz NOT NULL DEFAULT now()\n  );\n  INSERT INTO schema_migrations (version)\n    SELECT '001' WHERE to_regclass('users') IS NOT NULL\n    UNION ALL\n    SELECT '002' WHERE to_regclass('orders') IS NOT NULL;\n\\endif\nSQL\n\nfor f in \"${files[@]}\"; do\n  name=${f##*/}\n  # The lock makes concurrent runs wait, then skip what is already applied.\n  run_sql -o /dev/null -v version=\"${name%%_*}\" -v file=\"$f\" <<'SQL'\nSELECT pg_advisory_xact_lock(hashtext('schema_migrations'));\nSELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = :'version') AS applied \\gset\n\\if :applied\n  \\echo [migrate] skipping :file (already applied)\n\\else\n  \\echo [migrate] applying :file\n  \\i :file\n  INSERT INTO schema_migrations (version) VALUES (:'version');\n\\endif\nSQL\ndone\necho \"[migrate] done\"\nEOF\nsed -i '/^DROP TABLE IF EXISTS orders;$/d' migrations/002_create_orders.sql\ncat > migrations/003_add_user_status.sql <<'EOF'\n-- IF NOT EXISTS: the old script could add this column (without a default) to an empty database.\nALTER TABLE users ADD COLUMN IF NOT EXISTS status text;\nUPDATE users SET status = 'active' WHERE status IS NULL;\nALTER TABLE users\n    ALTER COLUMN status SET DEFAULT 'active',\n    ALTER COLUMN status SET NOT NULL;\nEOF\ncat >> README.md <<'EOF'\n\n## Writing and running migrations\n\n- Name files `NNN_description.sql` with a new, higher number. Never edit a migration that is applied in production.\n- Each file runs in one transaction with its `schema_migrations` record. Do not use `BEGIN`, `COMMIT` or statements that cannot run in a transaction (such as `CREATE INDEX CONCURRENTLY`).\n- On a database without `schema_migrations`, an existing `users` table marks 001 as applied and an existing `orders` table marks 002 as applied.\nEOF"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_3zcXrFRVmMF0ro1kI0QhNd",
+      "content": [
+       {
+        "text": "exit code: 0\n                           List of relations\n       Schema       |           Name           |    Type     |  Owner   \n--------------------+--------------------------+-------------+----------\n information_schema | sql_features             | table       | postgres\n information_schema | sql_implementation_info  | table       | postgres\n information_schema | sql_parts                | table       | postgres\n information_schema | sql_sizing               | table       | postgres\n(108 rows)\n\nDid not find any relation named \"users\".\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQS0AYKEggkEAEYAjgBQgh0aGlua2luZxIMVuz88XF8wsDYRAkqGgzskF3tPY2LPa6ij1siME4picGsjuqTxRUE6I3rXaMkBBY3Ns5AmTi4byJaYSBjgo4qf/IDRmYZsjmtWhh9LyrrBegVi74almBTiPGFvuSWaGdUFq/a1Zqogte6i1/GOrD64vjGmsZe3N/oPrpuVv+NW/gseyQqlDrVqJrG0iMWGleJyMpeKICbnXzBdgmHT2uUvL4vHVTbSKzTU78G3ulXTFVXZkWJ5pytMmtJeUzPJFvAhti1cbxxgS7U1VkpZNFz+Ak/AeuReZ5FpFPxHYkBshbQxUOB1mvbgZ91EDHWWj3+jZfixUaFLS+xqf905CtahN3HKmKWgiCW0vcrHfPS4pwRUe8LrEIE9F+EfmWp6rTwI8sG+mtqmIiz0Uf8rN9Bsub6ektuROuVJv7DYfZjhLbbcIKVjtMHOulkzgvOA3gT48ark4fImdct+qTM7RWhtonLb/7x5qlPWH5QCY9z5JYFjO7Q0AC26+62/klrDo2cZ634B/HjD6SghMkuexAdBSfSavifCxu3J8+8gAEtMif6C8dPg/XanyMY6C0YCb7wKKkD3IILjellqxtovcq/X32UuZTkVJGkd1m4BccGeVhVoh7cZNZb3wt098Y9XFCkj73pyotGkI7ylDAIAJMz/+CP53Sf2oSrtF3wlkpQsmVufXEbWpS3Q9pcdZmG6swz6uNe2T45oV6DGJhKumWM16Lp7FTuQylap1A/jRRE15PwLt6rgjxOrnf+Av+JfqLWBMSTQOHjkoGwGT8ucSlsi8MFZjg0M5ktCXtAmBozvCYnPlhRQpzTcTKZToj+PdRAoBU2RzBcDAPGZO6WOqr8lIoLOPtQoxx+xIDzKqFfOlHq1rvG8Hs8VzVylt/8dIt4wOTIqS63KlOYTv5u0PeN0ItuxhT6YK9Bp2Si2kpgW/JT5R/8yzUi9CWvQcaegE/95Mkf0lsFrPr++H2+KI4KILneKVhqINnE8sZ7DPTAK2gJZkyl4xlxB0LyCe78e7vtojKFMHR1m1H/VwcMM51JgiOOac621MGnjhHhJ4ip81OfE5HdrmB/6z2e1BZHZ2X5DcPVJyq1W2nI+hgB"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_CyjXMzkmMfHKfAA8KMP4rx",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace\nA=postgresql://postgres@localhost:5432\nnew(){ psql $A/postgres -qc \"DROP DATABASE IF EXISTS $1 WITH (FORCE)\" -c \"CREATE DATABASE $1\"; }\nq(){ psql $A/$1 -X -Atc \"$2\"; }\necho \"== prod-like\"; new t_prod\nfor f in /tmp/orig/migrations/00[12]*; do psql $A/t_prod -qf $f; done\npsql $A/t_prod -qf scripts/seed.sql\nsnap(){ q t_prod \"select id,email,name from users order by id; select * from orders order by id\"; }\nsnap >/tmp/before\nfor i in 1 2; do DATABASE_URL=$A/t_prod ./scripts/migrate.sh; echo rc=$?; done\nsnap | diff /tmp/before - && echo data-same\nq t_prod \"select * from users; select version from schema_migrations; \\d users\"; q t_prod '\\d users'\necho \"== make dev\"; make dev; echo rc=$?; make migrate; q app \"select * from users\"\necho \"== 004 + failure\"; cp -r . /tmp/t; cd /tmp/t\necho \"CREATE TABLE t4(x int); INSERT INTO t4 VALUES (1);\" > migrations/004_t.sql\nexport DATABASE_URL=$A/t_prod; ./scripts/migrate.sh; ./scripts/migrate.sh; q t_prod \"select count(*) from t4\"\nprintf 'CREATE TABLE t5(x int);\\nSELECT 1/0;\\n' > migrations/005_bad.sql; ./scripts/entrypoint.sh; echo rc=$?\nq t_prod \"select to_regclass('t5') is null; select string_agg(version,',') from schema_migrations\"\nrm migrations/005_bad.sql\necho \"== old empty-db state, concurrent\"; new t_old; for f in /tmp/orig/migrations/*; do psql $A/t_old -qf $f; done\nexport DATABASE_URL=$A/t_old; ./scripts/migrate.sh & ./scripts/migrate.sh; echo rc=$?; wait $!; echo rc=$?; q t_old '\\d users'\necho \"== unset\"; env -u DATABASE_URL ./scripts/migrate.sh; echo rc=$?\nfor d in t_prod t_old; do psql $A/postgres -qc \"DROP DATABASE $d WITH (FORCE)\"; done; rm -rf /tmp/t /tmp/orig /tmp/before"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_CyjXMzkmMfHKfAA8KMP4rx",
+      "content": [
+       {
+        "text": "exit code: 0\n== prod-like\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] applying migrations/003_add_user_status.sql\n[migrate] done\nrc=0\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] skipping migrations/003_add_user_status.sql (already applied)\n[migrate] done\nrc=0\ndata-same\nid|integer||not null|nextval('users_id_seq'::regclass)\nemail|text||not null|\nname|text|||\nstatus|text||not null|'active'::text\n== make dev\npsql \"postgresql://postgres@localhost:5432/postgres\" -v ON_ERROR_STOP=1 -q -c \"DROP DATABASE IF EXISTS app WITH (FORCE)\" -c \"CREATE DATABASE app\"\n./scripts/migrate.sh\n[migrate] applying migrations/001_create_users.sql\n[migrate] applying migrations/002_create_orders.sql\n[migrate] applying migrations/003_add_user_status.sql\n[migrate] done\npsql \"postgresql://postgres@localhost:5432/app\" -v ON_ERROR_STOP=1 -q -f scripts/seed.sql\nrc=0\n./scripts/migrate.sh\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] skipping migrations/003_add_user_status.sql (already applied)\n[migrate] done\n1|dev1@example.test|Dev One|active\n2|dev2@example.test|Dev Two|active\n== 004 + failure\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] skipping migrations/003_add_user_status.sql (already applied)\n[migrate] applying migrations/004_t.sql\n[migrate] done\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] skipping migrations/003_add_user_status.sql (already applied)\n[migrate] skipping migrations/004_t.sql (already applied)\n[migrate] done\n1\n[entrypoint] running migrations\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] skipping migrations/003_add_user_status.sql (already applied)\n[migrate] skipping migrations/004_t.sql (already applied)\n[migrate] applying migrations/005_bad.sql\nrc=3\nt\n001,002,003,004\n== old empty-db state, concurrent\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/001_create_users.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] skipping migrations/002_create_orders.sql (already applied)\n[migrate] applying migrations/003_add_user_status.sql\n[migrate] skipping migrations/003_add_user_status.sql (already applied)\n[migrate] applying migrations/004_t.sql\n[migrate] done\n[migrate] skipping migrations/004_t.sql (already applied)\nrc=0\n[migrate] done\nrc=0\nid|integer||not null|nextval('users_id_seq'::regclass)\nemail|text||not null|\nname|text|||\nstatus|text||not null|'active'::text\n== unset\nrc=1\nNOTICE:  database \"t_prod\" does not exist, skipping\npsql:/tmp/orig/migrations/002_create_orders.sql:1: NOTICE:  table \"orders\" does not exist, skipping\nERROR:  syntax error at or near \"\\\"\nLINE 1: ... from users; select version from schema_migrations; \\d users\n                                                               ^\npsql:migrations/005_bad.sql:2: ERROR:  division by zero\nNOTICE:  database \"t_old\" does not exist, skipping\npsql:/tmp/orig/migrations/002_create_orders.sql:1: NOTICE:  table \"orders\" does not exist, skipping\npsql:migrations/003_add_user_status.sql:2: NOTICE:  column \"status\" of relation \"users\" already exists, skipping\n./scripts/migrate.sh: line 4: DATABASE_URL: DATABASE_URL is not set\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQS5gYKEggkEAEYAjgBQgh0aGlua2luZxIMnJJBUUzDi+4aq9MOGgzq73H7wQuzmGwAlCkiMI4S1aGC240iFzLgRkZ+mvjTd2ZzGhVjT2aywgW2zh0NXZW72MoShxq1AWrw1NKWNCqBBiFBOmem1PpN7a5/QW/JtbkMSNOSj3Il8kOccWjcXSLi6hadMIAoGuQAoc47TuHlxJHRdakXq4De1XTJ6o4i+3N1VHk9xbVbRwhtdjLEbJaScVezfr3pSMossc0FtdOpR1IkFZV58LrrGg0AK/itQSwas2NJUjmlpv/ujzFEBMVE6niDl+VgBPgxl6Ehfq31Fc2+yfT/c8ShtLUj61cQHvKJtNaNwjOtb2dzOlk1G/SoX/rZ/HU/alkfzNg/qwn9mwr53UztOnHg86zbIMrBCYPg0qW41ePHnC2UZpBakvW8HW+NkJbsYAuqNv632mINCXsQ+4/xFjw1BpXU2uj7cJMXUJDFLT4X4FhT2NOpATqqRDmMYeBB7dtn51VPzlyN1D+ZRILnc/lZYObW3cb0PnfWfjqUNTH8aeTyzIzBIph57QaOZKwc/u73vj6eUYwDiDWAqUQQLKDVFv53VLJ/AiJbLACFnat01TxGdHViuQVeptMMcblA2xCFMItNtVfGGXFb5ZxwTT7VrsySFHgH1hayXJxJatwo/aLUW3xRPrJpArR4gIyLWMSflENYSh03vorD0xQGOItAhAAfd92VzeJhNwK03AjMSIlfAm74dajTs4LaemjPVztVRTR46XMHSTnLNooZgy57LmwGl8GvRep0L+BZWJefZz8OtQGj8oq8vptG+wSYurh7Be/DeNhIgPH3bWBMyT/Epbfjk0S9BhhcUJa0FRdLEtJq/NTxOgtDRxvjs6inhcqHPtm5nrjqYLaaOREQNuvtbmruwFIAo3Ijmn3JBRwfXVrpUFSjXHZ9E3MOKzvhk4vgsUoffgiJTIkvV5hFklQsoVcHcGpIW/uoCq8yOFBHcADKto4JjdaJXmtXyxhndEJf3WYw8LyFY/4mJYI51kxtlZYri8fUgsdWTJRJChc3gS+iRMtKwLfxvRxGVtbSxWJqNCyslxHJWbh4/eI/cecu9zzVltStVo+w6+y0v3Yx9NfhMePxkDG2T9QyGdf1VlwNUy1AZHtO07oYAQ=="
+      }
+     }
+    },
+    {
+     "text": "I fixed the migration workflow. I tested it on the sandbox PostgreSQL with a copy of the production state built from the old 001 and 002 files and the seed data.\n\n**Causes**\n- `migrate.sh` hardcoded the `db` host, so `make dev` failed on a laptop.\n- `psql` ran without `ON_ERROR_STOP`, so failed migrations still exited 0.\n- Nothing recorded applied migrations, so every run repeated all of them.\n- `002` began with `DROP TABLE IF EXISTS orders`, which **is why the staging orders disappeared**.\n- `003` added a NOT NULL column with no default, which fails when users already exist.\n\n**Changes**\n- **`scripts/migrate.sh`:**\n  - It uses `DATABASE_URL` and records versions in `schema_migrations`.\n  - Each migration and its record are committed in one transaction, and a lock makes concurrent runs safe.\n  - On first run, existing `users` and `orders` tables mark 001 and 002 as applied.\n  - It rejects badly named files and duplicate version numbers.\n- **`002`:** I removed the `DROP TABLE`.\n- **`003`:** It sets existing users to `active`, makes `active` the default and then adds NOT NULL. It also works where the old script had already added the column to an empty database.\n- **`README.md`:** I added rules for writing migrations.\n\n**Test results**\n- **Production copy:** the `users` and `orders` rows were unchanged, every user became `active`, and a second run changed nothing and exited 0.\n- **Developer setup:** `make dev` worked.\n- **New migrations:** a test `004` was applied only once. A deliberately failing `005` exited 3 and left nothing behind.\n\nI didn't test Docker or Compose, since Docker isn't available here.\n\n**Before you deploy**\n- **Staging orders:** this fix doesn't bring them back, so restore them from a backup if they matter.\n- **Production:** take a backup first. Make sure no old image can still run there, because the old script would drop `orders`.\n- **Compose startup:** `depends_on` doesn't wait for PostgreSQL to be ready. The `migrate` container may now fail visibly if it starts too early; a healthcheck on `db` would fix that. I didn't change it.\n- **`make dev`:** it always resets the local `app` database, but migrates and seeds whatever `DATABASE_URL` points to. Check that your shell doesn't point it at a shared database."
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "Check your work against the task. If something is not done, continue with the tools now. If everything is done, reply with the single word DONE."
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQSywUKEggkEAEYAjgBQgh0aGlua2luZxIMFfq820fQjspX31ncGgzHSoV+iyAvEk7fXXUiMOqcpnvdi+9WTaTJRJHPm/d6jC1eQtNeEnXUijrWIN0VMr4vAmZ6PhNWC4jBGCgi2yrmBKPPt2FJ0fWiwBevzcJxGpEHJ5LhEybQY2k4DBn5lNXKuOTlChgspt0o6kQS1luJhDcFgqUn4b3QAT8UT1i908YuaNZNVTM5IrRt1SQbSZcdxZxaOoVY3nkEqqJ2gX3ssgQwOvPCQPiiBKXOwEIn+e2ZMX+4cuSbii3j3FQqZsSd+9GKhFW/Sf1HuaSBH6S3X3Y8L9D4Z47nR83LZ+/bqi2+t8CPQRYZeXN0MfuuEm4s3fpdsGM6jdD4JqAdkHBGhmN4FjA7wdarjSNaQxrkmorTdGtToGV3Fh+ldoI8/VJZtU1yv1iG859/I8DLeG/m0q402p/6lfm7CVu9JKNDNQ3rQh8TfGAiesy0vgMF8ayXmLEVPXgVdBU0L0Y/X7NKPfrRIBJSkEoiZPXRxamc70LRia7n7nl3GDN3XqFDR5exkctV12UvcAkFvwMhL4R0wyy8TmgPByUG0f/BnJHEIt/hPct08l5UHSOaGjF7WWNh45pQGUfnNUHaiEO9M00NGRPvN4XYblhEKoD8mLvIhq7KeTk92E59kWvtIbak5EVdW/wbgjMSJ8nxKKTHP5P0Q9tuOH/F+mcF7tOJCcqSZd7gNryoEV/WoGbtglyYHIee2/lrdz4jUMsIdpPFHiUojDdgT2PspOpb+xsgM2g10szFrvhLqzFgdUXdNLgSqffwSlY6drWqFj9X97SV+fcOi5elqw7+dddFeH+er6BguO05IlSFwahTBpgh2WBpYXMv5pgDYddUAwCaf+qVSZasEcgDoQyvKB3ML7crZXrFkYY4R69JEvrFjQ5Lgzl+Sdbtn97EfiX6GAE="
+      }
+     }
+    },
+    {
+     "text": "DONE"
+    }
+   ]
+  }
+ ]
+}

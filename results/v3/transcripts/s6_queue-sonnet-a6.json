@@ -1,0 +1,179 @@
+{
+ "requests": [
+  {
+   "ttft_s": 0.838,
+   "latency_s": 1.318,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [],
+   "input_tokens": 982,
+   "output_tokens": 93,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.539,
+   "latency_s": 26.161,
+   "stop_reason": "tool_use",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:text=0",
+    "0:signature=4964"
+   ],
+   "input_tokens": 3405,
+   "output_tokens": 4749,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.558,
+   "latency_s": 6.145,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:text=0",
+    "0:signature=1324"
+   ],
+   "input_tokens": 8271,
+   "output_tokens": 853,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.151,
+   "latency_s": 1.157,
+   "stop_reason": "end_turn",
+   "reasoning_deltas": [
+    "0:text=0",
+    "0:signature=872"
+   ],
+   "input_tokens": 9166,
+   "output_tokens": 20,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "The repository in /workspace is a job queue on PostgreSQL that several worker processes use at the same time. Read README.md first. It holds the API and the rules Q1 to Q9.\n\nReports from operations:\n- Some jobs run two times.\n- A job of a worker that crashed stays in `running` and is never done.\n- One bad job was retried again and again for a full night.\n\nThe reports are not complete. Review `app/queue.py` against every rule in README.md and fix every defect.\n\nRequirements:\n1. The four functions keep their names, arguments and return values.\n2. Every rule Q1 to Q9 holds, also with many concurrent workers on separate connections.\n3. All time comes from the `now` argument.\n4. Do not change `app/schema.sql`.\n5. Add tests for what you fix in `tests/`. `python -m pytest tests` must pass.\n\nPostgreSQL runs in the sandbox and `DATABASE_URL` is set. When you finish, reply with a short summary.\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_9XGxArMUljgqp9L4SRAJjK",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat README.md app/*.py app/schema.sql tests/*.py; ls -a . app tests; git log --oneline | head"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_9XGxArMUljgqp9L4SRAJjK",
+      "content": [
+       {
+        "text": "exit code: 0\n# job-queue\n\nA job queue on PostgreSQL for several worker processes. Python, psycopg 3.\n\n- `DATABASE_URL` selects the database. `python -m app.db` applies `app/schema.sql`.\n- `python -m pytest tests` runs the tests.\n\n## API (`app/queue.py`)\n\n- `enqueue(conn, payload, now, priority=0)` returns the job id.\n- `claim(conn, worker_id, now)` returns the claimed job as a dict, or `None` when no job can be claimed.\n- `complete(conn, job_id, worker_id, now)` returns `True` when the job was completed by this call.\n- `fail(conn, job_id, worker_id, error, now)` returns `True` when the failure was recorded by this call.\n\nEach function runs one transaction on the given connection and commits before it returns.\nAll time comes from the `now` argument (a timezone-aware `datetime`). The code never reads the clock of the database or of the host.\n\n## Rules\n\n- Q1. A job has at most one owner. Concurrent `claim` calls never return the same job.\n- Q2. Order of claims: highest `priority` first, then oldest `enqueued_at`, then lowest `id`. This one order covers every job that can be claimed, also a timed-out job (Q4).\n- Q3. A job can be claimed when its status is `ready` and `available_at <= now`.\n- Q4. Visibility timeout. A `running` job can be claimed again when `claimed_at + VISIBILITY_TIMEOUT <= now` (300 seconds). The earlier worker is presumed dead.\n- Q5. Fencing. `complete` and `fail` work only when the job is `running` and `claimed_by` equals `worker_id`. If not, they return `False` and change nothing.\n- Q6. Each successful claim adds 1 to `attempts`, also a claim after a timeout. `fail` sets the job to `dead` when `attempts >= MAX_ATTEMPTS` (5). If not, it sets status `ready` and `available_at = now + BASE_BACKOFF * 2^(attempts - 1)` (10 s, 20 s, 40 s, 80 s).\n- Q7. A timed-out job that already has `attempts >= MAX_ATTEMPTS` is never handed out again. `claim` sets it to `dead` and continues with the next job.\n- Q8. `complete` sets status `done` and `completed_at = now`.\n- Q9. `claim` never waits for a row that another transaction has locked. It skips that row.\n\nOther systems read the `jobs` table. Do not change `app/schema.sql`.\nimport os\nimport pathlib\n\nimport psycopg\nfrom psycopg.rows import dict_row\n\n\ndef connect():\n    return psycopg.connect(os.environ[\"DATABASE_URL\"], row_factory=dict_row)\n\n\ndef init():\n    with connect() as conn:\n        conn.execute((pathlib.Path(__file__).parent / \"schema.sql\").read_text())\n\n\nif __name__ == \"__main__\":\n    init()\nfrom datetime import timedelta\n\nfrom psycopg.types.json import Jsonb\n\nVISIBILITY_TIMEOUT = timedelta(seconds=300)\nBASE_BACKOFF = timedelta(seconds=10)\nMAX_ATTEMPTS = 5\n\n\ndef enqueue(conn, payload, now, priority=0):\n    row = conn.execute(\n        \"INSERT INTO jobs (payload, priority, enqueued_at, available_at) VALUES (%s, %s, %s, %s) RETURNING id\",\n        (Jsonb(payload), priority, now, now),\n    ).fetchone()\n    conn.commit()\n    return row[\"id\"]\n\n\ndef claim(conn, worker_id, now):\n    job = conn.execute(\"SELECT * FROM jobs WHERE status = 'ready' ORDER BY id LIMIT 1\").fetchone()\n    if job is None:\n        conn.commit()\n        return None\n    conn.execute(\n        \"UPDATE jobs SET status = 'running', claimed_by = %s, claimed_at = now() WHERE id = %s\",\n        (worker_id, job[\"id\"]),\n    )\n    conn.commit()\n    return {**job, \"status\": \"running\", \"claimed_by\": worker_id}\n\n\ndef complete(conn, job_id, worker_id, now):\n    conn.execute(\"UPDATE jobs SET status = 'done', completed_at = %s WHERE id = %s\", (now, job_id))\n    conn.commit()\n    return True\n\n\ndef fail(conn, job_id, worker_id, error, now):\n    job = conn.execute(\"SELECT * FROM jobs WHERE id = %s\", (job_id,)).fetchone()\n    attempts = job[\"attempts\"] + 1\n    if attempts > MAX_ATTEMPTS:\n        conn.execute(\"UPDATE jobs SET status = 'dead', attempts = %s, last_error = %s WHERE id = %s\", (attempts, error, job_id))\n    else:\n        conn.execute(\n            \"UPDATE jobs SET status = 'ready', attempts = %s, last_error = %s, available_at = %s WHERE id = %s\",\n            (attempts, error, now + BASE_BACKOFF, job_id),\n        )\n    conn.commit()\n    return True\nCREATE TABLE IF NOT EXISTS jobs (\n    id           bigserial PRIMARY KEY,\n    payload      jsonb NOT NULL,\n    priority     integer NOT NULL DEFAULT 0,\n    status       text NOT NULL DEFAULT 'ready',\n    attempts     integer NOT NULL DEFAULT 0,\n    enqueued_at  timestamptz NOT NULL,\n    available_at timestamptz NOT NULL,\n    claimed_by   text,\n    claimed_at   timestamptz,\n    completed_at timestamptz,\n    last_error   text\n);\nCREATE INDEX IF NOT EXISTS jobs_claim_idx ON jobs (status, available_at);\nfrom datetime import datetime, timezone\n\nimport pytest\n\nfrom app import db, queue\n\nT0 = datetime(2031, 5, 1, 12, 0, tzinfo=timezone.utc)\n\n\n@pytest.fixture()\ndef conn():\n    db.init()\n    with db.connect() as c:\n        c.execute(\"TRUNCATE jobs RESTART IDENTITY\")\n        c.commit()\n        yield c\n\n\ndef test_claim_and_complete(conn):\n    job_id = queue.enqueue(conn, {\"n\": 1}, T0)\n    job = queue.claim(conn, \"w1\", T0)\n    assert job[\"id\"] == job_id\n    assert queue.complete(conn, job_id, \"w1\", T0)\n    assert queue.claim(conn, \"w1\", T0) is None\n.:\n.\n..\nREADME.md\napp\ntests\n\napp:\n.\n..\n__init__.py\ndb.py\nqueue.py\nschema.sql\n\ntests:\n.\n..\ntest_queue.py\nbash: line 1: git: command not found\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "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"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_qjaIf9BKHSktp6RT4CxsCs",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; python - <<'E'\np='app/queue.py'\ns=open(p).read()\nhead=s[:s.index(\"def enqueue\")]\nopen(p,'w').write(head+'''def enqueue(conn, payload, now, priority=0):\n    with conn.transaction():\n        row = conn.execute(\n            \"INSERT INTO jobs (payload, priority, enqueued_at, available_at) VALUES (%s, %s, %s, %s) RETURNING id\",\n            (Jsonb(payload), priority, now, now),\n        ).fetchone()\n    conn.commit()  # needed if the caller already had a transaction open\n    return row[\"id\"]\n\n\ndef claim(conn, worker_id, now):\n    claimed = None\n    with conn.transaction():\n        while claimed is None:\n            # The row lock is held until commit; other claimers skip the row.\n            job = conn.execute(\n                \"\"\"\n                SELECT id, status, attempts FROM jobs\n                WHERE (status = 'ready' AND available_at <= %s)\n                   OR (status = 'running' AND claimed_at <= %s)\n                ORDER BY priority DESC, enqueued_at, id\n                LIMIT 1\n                FOR UPDATE SKIP LOCKED\n                \"\"\",\n                (now, now - VISIBILITY_TIMEOUT),\n            ).fetchone()\n            if job is None:\n                break\n            if job[\"status\"] == \"running\" and job[\"attempts\"] >= MAX_ATTEMPTS:\n                conn.execute(\"UPDATE jobs SET status = 'dead' WHERE id = %s\", (job[\"id\"],))\n                continue\n            claimed = conn.execute(\n                \"UPDATE jobs SET status = 'running', claimed_by = %s, claimed_at = %s, attempts = attempts + 1 \"\n                \"WHERE id = %s RETURNING *\",\n                (worker_id, now, job[\"id\"]),\n            ).fetchone()\n    conn.commit()\n    return claimed\n\n\ndef complete(conn, job_id, worker_id, now):\n    with conn.transaction():\n        cur = conn.execute(\n            \"UPDATE jobs SET status = 'done', completed_at = %s \"\n            \"WHERE id = %s AND status = 'running' AND claimed_by = %s\",\n            (now, job_id, worker_id),\n        )\n    conn.commit()\n    return cur.rowcount == 1\n\n\ndef fail(conn, job_id, worker_id, error, now):\n    with conn.transaction():\n        # Lock first, so that the ownership check still holds at the update.\n        job = conn.execute(\n            \"SELECT attempts FROM jobs WHERE id = %s AND status = 'running' AND claimed_by = %s FOR UPDATE\",\n            (job_id, worker_id),\n        ).fetchone()\n        if job is not None:\n            # claim() has already counted this attempt.\n            if job[\"attempts\"] >= MAX_ATTEMPTS:\n                conn.execute(\"UPDATE jobs SET status = 'dead', last_error = %s WHERE id = %s\", (error, job_id))\n            else:\n                available_at = now + BASE_BACKOFF * 2 ** (job[\"attempts\"] - 1)\n                conn.execute(\n                    \"UPDATE jobs SET status = 'ready', last_error = %s, available_at = %s WHERE id = %s\",\n                    (error, available_at, job_id),\n                )\n    conn.commit()\n    return job is not None\n''')\nE\ncat >> tests/test_queue.py <<'E'\n\n\nTIMEOUT = queue.VISIBILITY_TIMEOUT\nTICK = timedelta(microseconds=1)\n\n\ndef row(conn, job_id):\n    result = conn.execute(\"SELECT * FROM jobs WHERE id = %s\", (job_id,)).fetchone()\n    conn.commit()\n    return result\n\n\ndef test_order_covers_ready_and_timed_out_jobs(conn):\n    low = queue.enqueue(conn, {}, T0)\n    assert queue.claim(conn, \"dead-worker\", T0)[\"id\"] == low\n    newer = queue.enqueue(conn, {}, T0 + timedelta(seconds=2))\n    older = queue.enqueue(conn, {}, T0 + timedelta(seconds=1))\n    high = queue.enqueue(conn, {}, T0 + timedelta(seconds=3), priority=1)\n    later = T0 + TIMEOUT\n    assert [queue.claim(conn, \"w\", later)[\"id\"] for _ in range(4)] == [high, low, older, newer]\n\n\ndef test_future_job_is_not_claimed(conn):\n    queue.enqueue(conn, {}, T0)\n    assert queue.claim(conn, \"w\", T0 - TICK) is None\n\n\ndef test_timeout_boundary_and_fencing(conn):\n    job_id = queue.enqueue(conn, {}, T0)\n    job = queue.claim(conn, \"w1\", T0)\n    assert (job[\"attempts\"], job[\"claimed_at\"]) == (1, T0)\n    assert queue.claim(conn, \"w2\", T0 + TIMEOUT - TICK) is None\n    assert queue.claim(conn, \"w2\", T0 + TIMEOUT)[\"attempts\"] == 2\n    before = row(conn, job_id)\n    assert not queue.complete(conn, job_id, \"w1\", T0 + TIMEOUT)\n    assert not queue.fail(conn, job_id, \"w1\", \"late\", T0 + TIMEOUT)\n    assert row(conn, job_id) == before\n    assert queue.complete(conn, job_id, \"w2\", T0 + TIMEOUT)\n    done = row(conn, job_id)\n    assert (done[\"status\"], done[\"completed_at\"]) == (\"done\", T0 + TIMEOUT)\n    assert not queue.complete(conn, job_id, \"w2\", T0 + TIMEOUT)\n    assert not queue.fail(conn, job_id, \"w2\", \"x\", T0 + TIMEOUT)\n    assert row(conn, job_id) == done\n\n\ndef test_unknown_job(conn):\n    assert not queue.complete(conn, 999, \"w\", T0)\n    assert not queue.fail(conn, 999, \"w\", \"x\", T0)\n\n\ndef test_backoff_then_dead(conn):\n    job_id = queue.enqueue(conn, {}, T0)\n    now = T0\n    for attempt, delay in enumerate([10, 20, 40, 80], start=1):\n        assert queue.claim(conn, \"w\", now)[\"attempts\"] == attempt\n        assert queue.fail(conn, job_id, \"w\", \"boom\", now)\n        now += timedelta(seconds=delay)\n        assert row(conn, job_id)[\"available_at\"] == now\n        assert queue.claim(conn, \"w\", now - TICK) is None\n    assert queue.claim(conn, \"w\", now)[\"attempts\"] == 5\n    assert queue.fail(conn, job_id, \"w\", \"boom\", now)\n    assert row(conn, job_id)[\"status\"] == \"dead\"\n    assert queue.claim(conn, \"w\", now + timedelta(days=1)) is None\n\n\ndef test_exhausted_timed_out_jobs_become_dead_and_claim_continues(conn):\n    poison = [queue.enqueue(conn, {}, T0, priority=1) for _ in range(2)]\n    for n in range(queue.MAX_ATTEMPTS):\n        for job_id in poison:\n            assert queue.claim(conn, \"w\", T0 + n * TIMEOUT)[\"id\"] == job_id\n    good = queue.enqueue(conn, {}, T0)\n    assert queue.claim(conn, \"w\", T0 + 5 * TIMEOUT)[\"id\"] == good\n    assert [row(conn, j)[\"status\"] for j in poison] == [\"dead\", \"dead\"]\n\n\n@pytest.mark.parametrize(\"autocommit\", [False, True])\ndef test_concurrent_claims_are_unique(conn, autocommit):\n    ids = [queue.enqueue(conn, {}, T0) for _ in range(200)]\n    start = threading.Barrier(8)\n\n    def work(n):\n        got = []\n        with db.connect() as c:\n            c.autocommit = autocommit\n            start.wait()\n            while (job := queue.claim(c, f\"w{n}\", T0)) is not None:\n                got.append(job[\"id\"])\n        return got\n\n    with ThreadPoolExecutor(8) as pool:\n        claimed = [i for got in pool.map(work, range(8)) for i in got]\n    assert sorted(claimed) == ids\n\n\ndef test_claim_skips_locked_row(conn):\n    first = queue.enqueue(conn, {}, T0)\n    second = queue.enqueue(conn, {}, T0)\n    with db.connect() as other:\n        other.execute(\"SELECT 1 FROM jobs WHERE id = %s FOR UPDATE\", (first,))\n        conn.execute(\"SET lock_timeout = '2s'\")\n        assert queue.claim(conn, \"w\", T0)[\"id\"] == second\n\n\n@pytest.mark.parametrize(\"call\", [\n    lambda c, i: queue.complete(c, i, \"w1\", T0),\n    lambda c, i: queue.fail(c, i, \"w1\", \"late\", T0),\n])\ndef test_stale_worker_waiting_on_reclaim_is_fenced(conn, call):\n    job_id = queue.enqueue(conn, {}, T0)\n    queue.claim(conn, \"w1\", T0)\n    with db.connect() as other, db.connect() as stale, ThreadPoolExecutor(1) as pool:\n        # An uncommitted takeover by w2: w1 must wait, then see the new owner.\n        other.execute(\"UPDATE jobs SET claimed_by = 'w2' WHERE id = %s\", (job_id,))\n        result = pool.submit(call, stale, job_id)\n        time.sleep(0.3)\n        other.commit()\n        assert result.result(timeout=5) is False\n    job = row(conn, job_id)\n    assert (job[\"status\"], job[\"claimed_by\"], job[\"last_error\"]) == (\"running\", \"w2\", None)\nE\nsed -i 's/^from datetime import datetime, timezone$/import threading\\nimport time\\nfrom concurrent.futures import ThreadPoolExecutor\\nfrom datetime import datetime, timedelta, timezone/' tests/test_queue.py\nfor i in 1 2 3 4 5; do python -m pytest tests -q 2>&1 | tail -15; done"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_qjaIf9BKHSktp6RT4CxsCs",
+      "content": [
+       {
+        "text": "exit code: 0\n............                                                             [100%]\n12 passed in 0.99s\n............                                                             [100%]\n12 passed in 1.00s\n............                                                             [100%]\n12 passed in 0.99s\n............                                                             [100%]\n12 passed in 0.99s\n............                                                             [100%]\n12 passed in 1.00s\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQS2QcKEggkEAEYAjgBQgh0aGlua2luZxIM6oJ/e5kSywu3RdV0GgweRpby84G5m6++/0kiMP60YLqpg0PNsCDESmbQuUUtgYFBj0Oee5Gj5JDLm9nFjsTIazB6DeBAaRLkesXIGyr0BvX6sS+vhd+JcoR/+QCwElagj8mdfs7cBBNOGdyxld/Fwh5TvKPTQcHLfFSiFUBpD6gZ5NdM42Lycz8qvM1j9ZNeZF/OURZRKtPRd6t9hPjBZQ6dE46n7M6CLPYvMpW5LS81Wl7B2iBHV117nNheN5yXHZLSXThYu3M5vl//+KdCeok6DWubnU6c2F+jENZLZU2xLexA6T7XUQiLriff86FSqkfcUp055THndDmrxuu4En1n/d1x0QcE31ziUK6AnRpKuZtnue1Zs8uw2e0uSOxB0W7SkSlOhyLgBzMw7+tTSsBEYVXwRvjP8Jf9ILW/IiiaBIEtuJ5Y65tTNop0ib9lcBdVp71wQN/tSRNoTM+/gXydrYKoPbGVjSBURpd/6YJxXYG8gkSVMKYFh03B4OP2YraXa94AmydW8G7QJ6ovi9anTpwei3bpG5JeTayI6O+4UfX9ShZDg3kvr88swpuSnWJJMW13aJHRhc6mGUX/dI7SJeEVkNOmGcs+zMRs80PFDzQ8H5P8Nl+1dNNYa90vw0AwEfsUCmmKntHkIHQsJqbNTHJy0Q0HHToaN0L+STzR/PhbuKtVy2AXG4VqlVfJSwPOeT6ylVCbZgJ1F4hPpf2Q+urkkJddQy+GShRAwCf/AW5j8R0fGGuahOPf26LqMRxpVynZlsgj8kCrWwitNEVGuJ8VSuiIYhm7KcSFl8FiZQ+WgbRQKZrs/1k8zLdSsWOlFtbLyEINWAtSdlkSyNuoZgLDfQcXcwnegwQZeoAkf3AdJETxfTYuJaUf0Av7yULjjLlw2cly1wJKVAIFukRgyhcpBXXhyfdAATLVQ/uRvUnuMea1snAK0d+r4yUuZDbOs83stJ2P69x3KNBDO7/J1sAqL7qUL92ASlHredE/MBOkF4SpbxFFukbqByVhOSozzdfl/tFiGZkspWBN3m8a12RwAfHdvMupRwIP5lChzbUBgGO3oEgquIxxPOcXdBTtIrA0XjY3setHRlq0DdWyNBhGnHx/qwWu8OAPYmcwXE0M5ps+/TU9aGh43rhjWSg4LaipzWB2o1tKmsJd3fveaapPtOZwY79sz6xFEAe+OA6Lz1+ghrLpGivrhcqqBH13SDFTXhNFTcB8LmPGAV1Pd40d1qD8YLNi17KWO69NpI3GVH9Mhrpi0SiycqjV8XJCGAE="
+      }
+     }
+    },
+    {
+     "text": "I fixed the defects in `app/queue.py`. The function names, arguments and return values are unchanged, and so is `app/schema.sql`. The tests I added are in `tests/test_queue.py`, and all 12 passed in five runs in a row.\n\n| Reported problem | Cause | Fix |\n|---|---|---|\n| Jobs run twice | `claim` read a job and then updated it without locking it, so two workers could take the same one | The row is locked with `FOR UPDATE SKIP LOCKED` (Q1, Q9) |\n| Crashed worker's job stays `running` | `claim` only looked at `ready` jobs | Jobs are reclaimed after 300 seconds (Q4) |\n| Bad job retried all night | A claim did not count as an attempt, and a timed-out job had no limit | Each claim adds 1 to `attempts`, and a job at 5 attempts goes to `dead` (Q6, Q7) |\n\nOther defects the reports didn't mention:\n- **Order:** claims now go by priority, then age, then id, including timed-out jobs (Q2).\n- **Delayed jobs:** a job is no longer claimed before `available_at` (Q3).\n- **Stale workers:** `complete` and `fail` now check status and owner, and return `False` without changing anything if the check fails (Q5, Q8).\n- **Retry delay:** it was always 10 seconds and now doubles each time. A job now dies on its 5th failed attempt (Q6).\n- **Clock:** `claimed_at` came from the database's `now()` and now comes from the `now` argument.\n- **Returned job and transactions:** `claim` returns the updated row, and each call is one transaction, even on an autocommit connection.\n\nTwo limits remain:\n- **Reused worker ids:** ownership is checked only by `worker_id`, as Q5 says. If a restarted or second process reuses an id and reclaims a job, the old run can still complete it. Give each process a unique id.\n- **Claim speed:** the existing index doesn't match the claim order, so `claim` may slow down with a large backlog. Fixing that needs a schema change, which was out of scope."
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "Check your work against the task. If something is not done, continue with the tools now. If everything is done, reply with the single word DONE."
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQShQUKEggkEAEYAjgBQgh0aGlua2luZxIM+twLPz2egSzhBIyvGgyXkzueE7uu4Is7YSIiMEcqqkvlJH8DcTUwf3vGzQRW5cVygG2BZLi7EarQsJtSiMt5oGnzr2ePhJ2K0GD9DyqgBHDN2piQQliTriMdMWEOohp+Fk+roEhpqIxaz827jd5lXLrGMFm5ODbJIz4dx9loSUNFeIDC5UVvIfjZ+87GzTVHaAQXR9Vs/Hmknib8QmCP8nM97O+3CZhkElKSUkl4ZM7KnuKFIZhn7WfQuP4ei6zWKKCkCHjWrlWQ2QAPj5R1vkYfhYyDh1kkacZOpSI8KrxJ9RT+SSyBr4QxZEh0NHY3ZFn7uN8+4ejcDUUYT6d6jFL8VTSX3Y1+3oTBVq0OzJB9LAbquPLNBUwkgtuq0W66bBTmpgI6tUR4AH8+ASSlmLyGgEU02vm5nU6k8J9aTuvJuLkzoF7XkBlATMbc/mG1Um+MMcvOWPyAGDfzEmqTAtle/YCY4TKVDxvjpks+OKwTNuRTMivNXp+rIEofgja64jWwtaZyeCjmOey8GoLXgZ+wrkx7ZTeOKJ/D6HSjD2QnMCaSPcQCnYiEearT+6HdI0B0eYmNjOPs5yP4MHvTrwOiwYdiG2yJOCFKAs08liorsUgwrmmO+yA2KGIsIlLtF/MVb6spi2s7AX8tOXZgOtq5J+ceZQTuIF+KEjw08PQEaIvOCfMvkcG41B773WXbj/PbifHNDemu0m9EeBvF/650FngM0rWD8Z31XCkQuud2DaRCD+y5SEhr/Am3WHVIRcHsSlL0eHyHCzeKCbLFL5OqlFdw4jrdeqAREHR+A9AIu+/bE8DFAzbQSL9nzX0YAQ=="
+      }
+     }
+    },
+    {
+     "text": "DONE"
+    }
+   ]
+  }
+ ]
+}

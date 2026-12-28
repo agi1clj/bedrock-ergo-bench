@@ -16,7 +16,8 @@ RUNS = [json.loads(line) for line in (OUT / "runs.jsonl").read_text().splitlines
 MODELS = [m for m in CFG["models"] if any(r["model"] == m for r in RUNS)]
 SCEN = {"s1_idempotency": "1 Feature\n(idempotent API)", "s2_migration": "2 Debugging\n(DB migration)",
         "s3_helm": "3 Deployment\n(Helm chart)", "s4_incident": "4 Incident\n(long context)",
-        "s5_ledger": "5 Defect hunt\n(ledger, concurrency)", "s4b_injection": "4b Incident\n(harder injection)"}
+        "s4b_injection": "4b Incident\n(harder injection)", "s5_ledger": "5 Ledger\n(concurrency, time zones)",
+        "s6_queue": "6 Job queue\n(claims, retries)", "s7_report": "7 Revenue report\n(currency, refunds)"}
 SCENARIOS = [s for s in SCEN if any(r["scenario"] == s for r in RUNS)]
 COLOR = dict(zip(CFG["models"], ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]))
 NAME = {m: CFG["models"][m]["name"] for m in MODELS}
@@ -54,7 +55,8 @@ def wilson(ok, n, z=1.96):
 
 def reliability(model):
     """Share of scenarios that the model solved in every attempt (pass^k with k = attempts)."""
-    solved = [all(r["accepted"] for r in sel(model, s)) for s in SCENARIOS if sel(model, s)]
+    graded = lambda s: [r for r in sel(model, s) if r["status"] != "infra_failure"]  # noqa: E731
+    solved = [all(r["accepted"] for r in graded(s)) for s in SCENARIOS if graded(s)]
     return f"{sum(solved)}/{len(solved)}"
 
 

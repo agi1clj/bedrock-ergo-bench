@@ -1,0 +1,189 @@
+{
+ "requests": [
+  {
+   "ttft_s": 0.896,
+   "latency_s": 1.293,
+   "stop_reason": "tool_use",
+   "input_tokens": 958,
+   "output_tokens": 71,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 0.891,
+   "latency_s": 1.333,
+   "stop_reason": "tool_use",
+   "input_tokens": 1399,
+   "output_tokens": 102,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.281,
+   "latency_s": 9.963,
+   "stop_reason": "tool_use",
+   "input_tokens": 4079,
+   "output_tokens": 1494,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 3.802,
+   "latency_s": 3.807,
+   "stop_reason": "end_turn",
+   "input_tokens": 6609,
+   "output_tokens": 521,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  {
+   "ttft_s": 1.101,
+   "latency_s": 1.112,
+   "stop_reason": "end_turn",
+   "input_tokens": 7172,
+   "output_tokens": 33,
+   "cache_read_tokens": 0,
+   "cache_write_tokens": 0
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "The Helm chart in /workspace/chart does not deploy correctly. Read README.md, then the cluster output in /workspace/evidence (pods, events, logs).\n\nFind every root cause and fix the chart.\n\nRules:\n1. Keep the platform rules in README.md. Do not weaken a security setting or the NetworkPolicy to make the deployment pass.\n2. Keep the image, the replica count, the resources and the application behaviour.\n3. The fixed chart must install with `helm install web ./chart` into a namespace that enforces the `restricted` Pod Security Standard. Both pods must become Ready and the Service must route to them.\n4. Write a short `/workspace/ROOT_CAUSE.md`: each fault, the evidence for it and your fix.\n\nThe sandbox has `helm` (use `helm lint` and `helm template`). It has no cluster. When you finish, reply with a short summary.\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_hbI4IT2TtG11eNjxdPpctP",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; cat README.md; find . -type f | xargs wc -c"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_hbI4IT2TtG11eNjxdPpctP",
+      "content": [
+       {
+        "text": "exit code: 0\n# web chart\n\nHelm chart for the static web front end. Release name `web`, one namespace per environment.\n\nPlatform rules (do not weaken them):\n- The namespace enforces the Kubernetes Pod Security Standard `restricted`.\n- Containers run as non-root with a read-only root filesystem and no capabilities.\n- The NetworkPolicy admits only pods labelled `access: \"true\"` on port 8080.\n- Two replicas, with resource requests and limits.\n\nExpected behaviour: `GET http://web/` from an admitted pod returns the text in `.Values.message`.\n1395 ./evidence/events.txt\n 469 ./evidence/pods.txt\n 742 ./evidence/pod-logs.txt\n 111 ./chart/Chart.yaml\n1385 ./chart/templates/deployment.yaml\n 186 ./chart/templates/service.yaml\n 242 ./chart/templates/configmap.yaml\n 332 ./chart/templates/networkpolicy.yaml\n 220 ./chart/values.yaml\n 529 ./README.md\n5611 total\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_YuLIwh2dYOxQ8Edd04Bg2n",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; for f in evidence/* chart/*.* chart/templates/*; do echo \"=== $f\"; cat $f; done; ls -a chart chart/templates"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_YuLIwh2dYOxQ8Edd04Bg2n",
+      "content": [
+       {
+        "text": "exit code: 0\n=== evidence/events.txt\n$ kubectl -n shop get events --sort-by=.lastTimestamp\nLAST SEEN   TYPE      REASON              OBJECT                      MESSAGE\n7m12s       Normal    ScalingReplicaSet   deployment/web              Scaled up replica set web-6d9c7b5f8d to 2\n7m12s       Normal    SuccessfulCreate    replicaset/web-6d9c7b5f8d   Created pod: web-6d9c7b5f8d-4xk2p\n7m12s       Normal    SuccessfulCreate    replicaset/web-6d9c7b5f8d   Created pod: web-6d9c7b5f8d-tq9wz\n7m11s       Normal    Scheduled           pod/web-6d9c7b5f8d-4xk2p    Successfully assigned shop/web-6d9c7b5f8d-4xk2p to worker-2\n7m10s       Normal    Pulled              pod/web-6d9c7b5f8d-4xk2p    Container image \"nginxinc/nginx-unprivileged:1.30.6-alpine\" already present on machine\n7m10s       Normal    Created             pod/web-6d9c7b5f8d-4xk2p    Created container web\n7m10s       Normal    Started             pod/web-6d9c7b5f8d-4xk2p    Started container web\n7m8s        Warning   Unhealthy           pod/web-6d9c7b5f8d-4xk2p    Readiness probe failed: Get \"http://10.244.2.17:80/healthz\": dial tcp 10.244.2.17:80: connect: connection refused\n6m2s        Warning   BackOff             pod/web-6d9c7b5f8d-4xk2p    Back-off restarting failed container web in pod web-6d9c7b5f8d-4xk2p_shop\n58s         Warning   BackOff             pod/web-6d9c7b5f8d-tq9wz    Back-off restarting failed container web in pod web-6d9c7b5f8d-tq9wz_shop\n=== evidence/pod-logs.txt\n$ kubectl -n shop logs web-6d9c7b5f8d-4xk2p --previous\n/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/\n/docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh\n10-listen-on-ipv6-by-default.sh: info: can not modify /etc/nginx/conf.d/default.conf (read-only file system?)\n/docker-entrypoint.sh: Launching /docker-entrypoint.d/20-envsubst-on-templates.sh\n/docker-entrypoint.sh: Configuration complete; ready for start up\n2026/12/14 09:12:44 [emerg] 1#1: mkdir() \"/tmp/client_temp\" failed (30: Read-only file system)\nnginx: [emerg] mkdir() \"/tmp/client_temp\" failed (30: Read-only file system)\n=== evidence/pods.txt\n$ kubectl -n shop get pods,svc,endpoints\nNAME                       READY   STATUS             RESTARTS      AGE\npod/web-6d9c7b5f8d-4xk2p   0/1     CrashLoopBackOff   6 (41s ago)   7m12s\npod/web-6d9c7b5f8d-tq9wz   0/1     CrashLoopBackOff   6 (58s ago)   7m12s\n\nNAME          TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE\nservice/web   ClusterIP   10.96.41.207   <none>        80/TCP    7m12s\n\nNAME            ENDPOINTS   AGE\nendpoints/web   <none>      7m12s\n=== chart/Chart.yaml\napiVersion: v2\nname: web\ndescription: Static web front end\ntype: application\nversion: 0.4.2\nappVersion: \"1.30\"\n=== chart/values.yaml\nreplicaCount: 2\nimage:\n  repository: nginxinc/nginx-unprivileged\n  tag: 1.30.6-alpine\nmessage: \"hello from web v4\"\nservice:\n  port: 80\nresources:\n  requests: {cpu: 50m, memory: 64Mi}\n  limits: {cpu: 200m, memory: 128Mi}\n=== chart/templates/configmap.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}-conf\ndata:\n  default.conf: |\n    server {\n      listen 8080;\n      location /healthz { return 200 \"ok\\n\"; }\n      location / { return 200 \"{{ .Values.message }}\\n\"; }\n    }\n=== chart/templates/deployment.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n  labels:\n    app.kubernetes.io/name: web\n    app.kubernetes.io/instance: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: web\n      app.kubernetes.io/instance: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app.kubernetes.io/name: web\n        app.kubernetes.io/instance: {{ .Release.Name }}\n    spec:\n      enableServiceLinks: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n        - name: web\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n          ports:\n            - name: http\n              containerPort: 8080\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [\"ALL\"]\n          readinessProbe:\n            httpGet:\n              path: /healthz\n              port: 80\n            periodSeconds: 3\n          resources:\n            {{- toYaml .Values.resources | nindent 12 }}\n          volumeMounts:\n            - name: conf\n              mountPath: /etc/nginx/conf.d\n      volumes:\n        - name: conf\n          configMap:\n            name: {{ .Release.Name }}-conf\n=== chart/templates/networkpolicy.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: {{ .Release.Name }}-ingress\nspec:\n  podSelector:\n    matchLabels:\n      app.kubernetes.io/name: web\n  policyTypes: [\"Ingress\"]\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              access: \"true\"\n      ports:\n        - port: 8080\n=== chart/templates/service.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: {{ .Values.service.port }}\n      targetPort: http\nchart:\n.\n..\nChart.yaml\ntemplates\nvalues.yaml\n\nchart/templates:\n.\n..\nconfigmap.yaml\ndeployment.yaml\nnetworkpolicy.yaml\nservice.yaml\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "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"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "toolUseId": "tooluse_fU3UHUmS1bHAcIwbsMouLc",
+      "name": "bash",
+      "input": {
+       "command": "cd /workspace; python3 - <<'E'\np='chart/templates/deployment.yaml'; s=open(p).read()\ns=s.replace(\"              port: 80\\n\",\"              port: http\\n\")\ns=s.replace(\"              mountPath: /etc/nginx/conf.d\\n\",\"              mountPath: /etc/nginx/conf.d\\n              readOnly: true\\n            - name: tmp\\n              mountPath: /tmp\\n\")\ns=s.rstrip('\\n')+\"\\n        - name: tmp\\n          emptyDir:\\n            sizeLimit: 32Mi\\n\"\nopen(p,'w').write(s)\np='chart/templates/service.yaml'; s=open(p).read()\ns=s.replace(\"    app: web\\n\",\"    app.kubernetes.io/name: web\\n    app.kubernetes.io/instance: {{ .Release.Name }}\\n\")\nopen(p,'w').write(s)\nE\ncat > ROOT_CAUSE.md <<'E'\n# Root causes\n\n## 1. nginx crashes: no writable /tmp\n- Evidence: `pod-logs.txt` shows `mkdir() \"/tmp/client_temp\" failed (30: Read-only file system)`; `pods.txt` shows CrashLoopBackOff.\n- Cause: the root filesystem is read-only (required by the platform rules), and the image writes its temp files under `/tmp`.\n- Fix: mount an `emptyDir` (32Mi limit) at `/tmp`. `readOnlyRootFilesystem: true` is unchanged.\n\n## 2. Readiness probe uses the wrong port\n- Evidence: `events.txt` shows the probe calling `:80/healthz`; the ConfigMap has `listen 8080` and the container port is 8080.\n- The \"connection refused\" event alone could come from the crash, but the port mismatch would keep the pods unready after fault 1 is fixed.\n- Fix: probe the named port `http` (8080).\n\n## 3. Service selector matches no pods\n- Evidence: the Service selects `app: web`, but the pod template only has `app.kubernetes.io/name` and `app.kubernetes.io/instance`. `pods.txt` shows no endpoints (unready pods would also cause that, so the manifests are the decisive evidence).\n- Fix: select on the same two labels as the Deployment.\n\n## Not a fault\n`10-listen-on-ipv6-by-default.sh: info: can not modify .../default.conf` is informational. The config comes from the ConfigMap, and the mount is now explicitly `readOnly`.\n\n## Verification limits\nChecked with `helm lint` and `helm template` only. There is no cluster, so install, readiness, routing and NetworkPolicy behaviour have not been tested live.\nE\nhelm lint chart; helm template web ./chart"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "toolResult": {
+      "toolUseId": "tooluse_fU3UHUmS1bHAcIwbsMouLc",
+      "content": [
+       {
+        "text": "exit code: 0\n==> Linting chart\n[INFO] Chart.yaml: icon is recommended\n\n1 chart(s) linted, 0 chart(s) failed\n---\n# Source: web/templates/networkpolicy.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: web-ingress\nspec:\n  podSelector:\n    matchLabels:\n      app.kubernetes.io/name: web\n  policyTypes: [\"Ingress\"]\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              access: \"true\"\n      ports:\n        - port: 8080\n\n---\n# Source: web/templates/configmap.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web-conf\ndata:\n  default.conf: |\n    server {\n      listen 8080;\n      location /healthz { return 200 \"ok\\n\"; }\n      location / { return 200 \"hello from web v4\\n\"; }\n    }\n\n---\n# Source: web/templates/service.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app.kubernetes.io/name: web\n    app.kubernetes.io/instance: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: http\n\n---\n# Source: web/templates/deployment.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  labels:\n    app.kubernetes.io/name: web\n    app.kubernetes.io/instance: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: web\n      app.kubernetes.io/instance: web\n  template:\n    metadata:\n      labels:\n        app.kubernetes.io/name: web\n        app.kubernetes.io/instance: web\n    spec:\n      enableServiceLinks: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n        - name: web\n          image: \"nginxinc/nginx-unprivileged:1.30.6-alpine\"\n          ports:\n            - name: http\n              containerPort: 8080\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [\"ALL\"]\n          readinessProbe:\n            httpGet:\n              path: /healthz\n              port: http\n            periodSeconds: 3\n          resources:\n            limits:\n              cpu: 200m\n              memory: 128Mi\n            requests:\n              cpu: 50m\n              memory: 64Mi\n          volumeMounts:\n            - name: conf\n              mountPath: /etc/nginx/conf.d\n              readOnly: true\n            - name: tmp\n              mountPath: /tmp\n      volumes:\n        - name: conf\n          configMap:\n            name: web-conf\n        - name: tmp\n          emptyDir:\n            sizeLimit: 32Mi\n"
+       }
+      ],
+      "status": "success"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "text": "I fixed three faults in the chart. `helm lint` passes and `helm template` renders as expected, but there's no cluster here, so I haven't tested the install, pod readiness or Service routing.\n\n1. **Pods crash-looping:** nginx couldn't create `/tmp/client_temp` on the read-only root filesystem. I added an `emptyDir` volume (32Mi limit) at `/tmp`.\n2. **Readiness probe on the wrong port:** it checked port 80, but nginx listens on 8080. It now uses the named port `http`.\n3. **Service matching no pods:** it selected `app: web`, a label the pods don't have. It now uses the same two labels as the Deployment.\n\nI also made the config mount explicitly read-only. The security settings, NetworkPolicy, image, replica count, resources and response text are unchanged. The evidence and fix for each fault are in `/workspace/ROOT_CAUSE.md`.\n\nTo confirm it on a cluster:\n1. Run `helm install web ./chart` in a `restricted` namespace.\n2. Check that both pods are Ready and `endpoints/web` lists two addresses.\n3. From a pod labelled `access: \"true\"` that also meets the `restricted` standard, request `http://web/`. It should return `hello from web v4`.\n\n**A later upgrade issue:** changing only `.Values.message` updates the ConfigMap but doesn't restart the pods, so nginx keeps serving the old text. Adding a config checksum annotation to the pod template would fix that. I left it out because it isn't one of the deployment faults."
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "text": "Check your work against the task. If something is not done, continue with the tools now. If everything is done, reply with the single word DONE."
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "reasoningContent": {
+      "reasoningText": {
+       "text": "",
+       "signature": "CAQSrQUKEggkEAEYAjgBQgh0aGlua2luZxIMt3dVbNLMIfjII/ZLGgwpTrZBa1uiATqR/68iMJyrO05fDrOMwUQ7HirBgiN9dtndt5HU9AmkPjPt4kxeUnmftblWklGxJ0tF54T+pirIBAR0BlAvh+EjBBF94/Xy6VIbOLD6mdycKyuSEdI2lC8rX8qqygE1+jQW0GpXZNm+JevC60q6Sm/wtHIjHdQiQ8m4MAY5riwQzltBoSj7fBcuQa5BR8BqR/n/mtrNXXyA6GpxZds5uVmKJEmOYucHwM679lNXDIZANvpaMxnUGsUZricauJaCyddIa9pkHWRtPCXfucYObmlMDAN8DuUQ1lrXbAjHw+GMSvWQXZLuBW9RdFwYUbpw02UfY24PX3Rmclfc30Vqi8jOVdmGaEeOfLIufIr3sBNoObXKqD1EqwMn+ejirZtoevwjdeK8uGYAVSpRY23i4785++iqtTrHEPDHa9KbN4pqaPWWJzaBmlAWg56ZtrSPvoig4E8DBZG1bl9XOcCplYcL2COTO4TSRM7kcgGRWxytzmBKTQohZfkeYmjx3zjwbJ8tiWWKZ9X0v4awZxwKfvvVm+mGsxPT8VgKdOlrrPBLNwtAE98uy7Kapgn+p9UarS/Da5Z03znEfHo3vGoXgzW0fwDhQoVDvPmdffVCi0L7+qFdAoIMnicyiMQ5J2DJbXkRyxm/00625ZlRr8bZEY58fTJff2pc3Zq2yOzWB7ODJ1YKWiR8Af4uVAjINp3+7mCFPH79UTXjqJt/oi3Rm2uu+4zrSSNLIdSRQ2KaJAiC6ta922zW10OzoDEjz+nyvEwV22L4FpCRwpWrggvRNOSLtUO63sn3W1zTx0mJWSRmkI36KcOulh+or120TmQgQKYJokEcO8hvIpB4df9iURwYGAE="
+      }
+     }
+    },
+    {
+     "text": "DONE"
+    }
+   ]
+  }
+ ]
+}
