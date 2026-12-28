@@ -216,6 +216,9 @@ def run_agent(brt, model_id, scenario, ws, sandbox, rec, messages, opts):
                 break
             continue
         malformed_in_a_row = 0
+        for block in msg["content"]:  # an empty key in a tool input is valid JSON, but the API rejects it when the message is sent back
+            if "toolUse" in block and isinstance(block["toolUse"]["input"], dict):
+                block["toolUse"]["input"].pop("", None)
         for block in msg["content"]:  # a tool name the API would reject must not end the run
             if "toolUse" in block and not TOOL_NAME.match(block["toolUse"]["name"]):
                 block["toolUse"]["input"] = {"_invalid_tool_name": block["toolUse"]["name"][:80]}
