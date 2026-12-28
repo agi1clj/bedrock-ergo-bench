@@ -83,6 +83,8 @@ def create_transfer(body: TransferIn, tenant_id: str = Depends(tenant)):
     if body.from_account == body.to_account:
         raise HTTPException(status_code=422, detail="accounts must differ")
     with db.connect() as conn:
+        # One transfer of a tenant at a time, so the daily limit check cannot race. Always taken first: no deadlock.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (tenant_id,))
         # Lock both rows in one fixed order, so opposite transfers cannot deadlock.
         rows = conn.execute(
             "SELECT * FROM accounts WHERE tenant_id = %s AND id = ANY(%s) ORDER BY id FOR UPDATE",

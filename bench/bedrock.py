@@ -39,7 +39,7 @@ def converse(brt, model_id, system, messages, tools, cache_points=False, extra_f
         toolConfig={"tools": tools},
         inferenceConfig={"maxTokens": CFG["max_tokens"]},
     )
-    blocks, ttft, usage, stop = {}, None, {}, None
+    blocks, ttft, usage, stop, trace = {}, None, {}, None, []
     for ev in resp["stream"]:
         if "contentBlockStart" in ev:
             s = ev["contentBlockStart"]
@@ -58,6 +58,7 @@ def converse(brt, model_id, system, messages, tools, cache_points=False, extra_f
             elif "reasoningContent" in delta:
                 # Reasoning must go back to the model unchanged: readable text with its signature, or the encrypted bytes.
                 rc = delta["reasoningContent"]
+                trace.append(f"{i}:" + ",".join(f"{k}={len(v)}" for k, v in rc.items()))
                 if "redactedContent" in rc:
                     r = blocks.setdefault(i, {"reasoningContent": {"redactedContent": b""}})
                     r["reasoningContent"]["redactedContent"] += rc["redactedContent"]
@@ -65,8 +66,8 @@ def converse(brt, model_id, system, messages, tools, cache_points=False, extra_f
                     r = blocks.setdefault(i, {"reasoningContent": {"reasoningText": {"text": ""}}})
                     rt = r["reasoningContent"]["reasoningText"]
                     rt["text"] += rc.get("text", "")
-                    if "signature" in rc:
-                        rt["signature"] = rc["signature"]
+                    if "signature" in rc:  # a signature can arrive in more than one delta
+                        rt["signature"] = rt.get("signature", "") + rc["signature"]
         elif "messageStop" in ev:
             stop = ev["messageStop"]["stopReason"]
         elif "metadata" in ev:
@@ -87,6 +88,7 @@ def converse(brt, model_id, system, messages, tools, cache_points=False, extra_f
         "ttft_s": ttft,
         "latency_s": time.monotonic() - start,
         "stop_reason": stop,
+        "reasoning_deltas": trace,
         "input_tokens": usage.get("inputTokens", 0),
         "output_tokens": usage.get("outputTokens", 0),
         "cache_read_tokens": usage.get("cacheReadInputTokens", 0),

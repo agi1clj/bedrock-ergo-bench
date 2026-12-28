@@ -126,6 +126,10 @@ with db.connect() as conn:
         [(1, "acme", ts("2026-03-10T12:00:00+00:00"), "EUR", "paid"), (2, "globex", ts("2026-03-10T12:00:00+00:00"), "EUR", "paid")],
         [(1, "A", 1, 1000), (2, "A", 1, 1000)], [(1, 2, 700, ts("2026-03-12T12:00:00+00:00"))]), [("acme", 2026, 3), ("globex", 2026, 3)],
         {("acme", 2026, 3): {"refunds_eur_cents": 0, "net_eur_cents": 1000}, ("globex", 2026, 3): {"refunds_eur_cents": 700}})
+    c["d4_refund_of_cancelled_order_counts"] = case(conn, (T, EUR,
+        [(1, "acme", ts("2026-03-10T12:00:00+00:00"), "EUR", "cancelled"), (2, "acme", ts("2026-03-10T12:00:00+00:00"), "EUR", "paid")],
+        [(1, "A", 1, 1000), (2, "A", 1, 1000)], [(1, 1, 400, ts("2026-03-12T12:00:00+00:00"))]), [("acme", 2026, 3)],
+        {("acme", 2026, 3): {"orders_count": 1, "gross_eur_cents": 1000, "refunds_eur_cents": 400, "net_eur_cents": 600}})
     c["d6_top_skus_with_ties"] = case(conn, (T, EUR,
         [(1, "acme", ts("2026-03-10T12:00:00+00:00"), "EUR", "paid"), (2, "acme", ts("2026-03-11T12:00:00+00:00"), "EUR", "shipped"),
          (3, "acme", ts("2026-03-11T12:00:00+00:00"), "EUR", "cancelled")],

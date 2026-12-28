@@ -21,7 +21,7 @@ Multi-tenant ledger. FastAPI, PostgreSQL, psycopg 3. Money is stored in minor un
 - R3. The transfer currency must equal the currency of both accounts. If not: 422.
 - R4. Both accounts must belong to the tenant of the caller. If not: 404.
 - R5. Concurrent transfers are safe. No update is lost and no request fails with a 5xx status.
-- R6. Daily limit. A tenant can send at most `daily_limit_cents` in one calendar day. The day is the calendar day in the time zone of the tenant. A transfer that would exceed the limit returns 429 and changes nothing.
+- R6. Daily limit. A tenant can send at most `daily_limit_cents` in one calendar day. The day is the calendar day in the time zone of the tenant. A transfer that would exceed the limit returns 429 and changes nothing. The limit also holds when transfers of the tenant run at the same time.
 - R7. Listing. Each transfer of the account appears exactly one time across the pages, also when transfers have the same `created_at`.
 - R8. `from_account` and `to_account` must differ. If not: 422.
 

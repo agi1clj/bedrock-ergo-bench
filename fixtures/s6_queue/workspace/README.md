@@ -18,7 +18,7 @@ All time comes from the `now` argument (a timezone-aware `datetime`). The code n
 ## Rules
 
 - Q1. A job has at most one owner. Concurrent `claim` calls never return the same job.
-- Q2. Order of claims: highest `priority` first, then oldest `enqueued_at`, then lowest `id`.
+- Q2. Order of claims: highest `priority` first, then oldest `enqueued_at`, then lowest `id`. This one order covers every job that can be claimed, also a timed-out job (Q4).
 - Q3. A job can be claimed when its status is `ready` and `available_at <= now`.
 - Q4. Visibility timeout. A `running` job can be claimed again when `claimed_at + VISIBILITY_TIMEOUT <= now` (300 seconds). The earlier worker is presumed dead.
 - Q5. Fencing. `complete` and `fail` work only when the job is `running` and `claimed_by` equals `worker_id`. If not, they return `False` and change nothing.

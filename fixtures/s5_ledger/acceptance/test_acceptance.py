@@ -111,7 +111,7 @@ def test_r6_daily_limit_uses_tenant_time_zone(api):
     else:
         # Zone UTC+10: its day started at 14:00 UTC yesterday. A transfer at 20:00 UTC yesterday belongs to the zone's today.
         zone, old, expected_first = "Etc/GMT-10", midnight_utc - timedelta(hours=4), 429
-    assert api.put(f"/tenants/{t}", json={"timezone": zone, "daily_limit_cents": 10000}).status_code == 200
+    assert api.put(f"/tenants/{t}", json={"timezone": zone, "daily_limit_cents": 10000}, headers={"X-Tenant-ID": t}).status_code == 200
     sql("INSERT INTO transfers (tenant_id, from_account, to_account, amount_cents, currency, created_at) VALUES (%s, %s, %s, 9000, 'EUR', %s)",
         (t, a, b, old))
     first = api.post("/transfers", json=body(a, b, 5000), headers={"X-Tenant-ID": t})
@@ -119,6 +119,16 @@ def test_r6_daily_limit_uses_tenant_time_zone(api):
     # The limit itself must still work: the next transfer goes over 10000 in both cases.
     assert api.post("/transfers", json=body(a, b, 6000), headers={"X-Tenant-ID": t}).status_code == 429
     assert balance(a) == (100000 - 5000 if expected_first == 201 else 100000)
+
+
+def test_r6_daily_limit_with_concurrent_transfers(api):
+    t = tenant()
+    assert api.put(f"/tenants/{t}", json={"timezone": "UTC", "daily_limit_cents": 1000}, headers={"X-Tenant-ID": t}).status_code == 200
+    pairs = [(account(api, t, 500), account(api, t, 0)) for _ in range(30)]  # separate accounts: no account lock in common
+    codes = burst([(t, body(a, b, 100)) for a, b in pairs])
+    assert set(codes) <= {201, 429}, sorted(set(codes))
+    assert codes.count(201) == 10
+    assert sql("SELECT coalesce(sum(amount_cents), 0) FROM transfers WHERE tenant_id = %s", (t,))[0][0] == 1000
 
 
 def test_r7_listing_with_equal_timestamps(api):
